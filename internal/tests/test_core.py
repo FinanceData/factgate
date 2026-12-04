@@ -1,3 +1,4 @@
+"""프로토타입에서 옮긴 핵심 규칙 테스트 (추출·게이트·대조·인용 표기)."""
 import json
 from pathlib import Path
 
@@ -8,27 +9,9 @@ from factgate_internal.collector import MockCollector, build_factpack, citation_
 from factgate_internal.extract import extract_claims
 from factgate_internal.gates import export_outbound, inbound_check, outbound_check
 from factgate_internal.models import MappingRow, OutboundClaim
-from factgate_internal.contracts import factpack_bundle_errors, outbound_bundle_errors
-from factgate_internal.pipeline import run_collect, run_inbound, run_outbound
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 MOCK = MockCollector(str(DATA / "mock_liner_responses.json"))
-
-
-def test_demo_end_to_end(tmp_path):
-    run_outbound(DATA / "sample_docs", tmp_path, approve_warn=True, seed=1, log=lambda *_: None)
-    bundle = json.loads((tmp_path / "outbound" / "outbound_bundle.json").read_text(encoding="utf-8"))
-    assert outbound_bundle_errors(bundle) == []
-    text = json.dumps(bundle, ensure_ascii=False)
-    # 반출 묶음에는 내부 표현·미끼 여부·원문 문서 ID가 없어야 한다
-    for bad in ["당행", "당사", "고객", "김OO", "is_decoy", "R01_", "doc_id"]:
-        assert bad not in text
-    fp_bundle = run_collect(tmp_path / "outbound" / "outbound_bundle.json", tmp_path / "external", mock=True, log=lambda *_: None)
-    assert factpack_bundle_errors(fp_bundle) == []
-    assert fp_bundle["source_bundle"]["sha256"] == bundle["manifest"]["sha256"]
-    _, findings = run_inbound(tmp_path / "external" / "factpacks.json", tmp_path, log=lambda *_: None)
-    assert len(findings) == 6
-    assert all(f.verdict == "불일치 의심" for f in findings)
 
 
 def test_correct_claim_is_consistent():

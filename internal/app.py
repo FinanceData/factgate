@@ -1,166 +1,256 @@
-"""FactGate Internal 화면 (프로토타입에서 이식).  실행: streamlit run app.py
+"""FactGate Internal 화면.  실행: streamlit run internal/app.py
 
-실제 운영에서는 1·2·4단계 화면을 망 안에, 3단계를 망 밖 PC에 둔다.
-이 데모는 한 화면에서 네 단계를 순서대로 보여준다.
+역할: author(작성자)는 문서 업로드·주장 분류·합성까지, security(보안 담당자)는 반출·반입 승인까지 할 수 있다.
+사용자는 CLI로 만든다:  factgate-internal --home <작업 폴더> user add --name kim --role security
 """
 from __future__ import annotations
 
 import json
-import os
-from dataclasses import asdict
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
-from factgate_internal.apply import apply_factpacks, report_markdown
-from factgate_internal.collector import LinerCollector, MockCollector, collect
-from factgate_internal.extract import extract_claims
+from factgate_internal.collector import MockCollector, collect
+from factgate_internal.config import PACKAGE_ROOT, Settings
 from factgate_internal.contracts import ContractError
-from factgate_internal.gates import export_outbound, export_record, inbound_bundle_check, inbound_check, outbound_check
-from factgate_internal.llm import get_llm
-from factgate_internal.models import FactPack
-from factgate_internal.synthesize import build_outbound, load_decoys, load_terms
+from factgate_internal.llm import LLMConfigError
+from factgate_internal.store import loads
+from factgate_internal.synthesize import SynthOptions
+from factgate_internal.users import AuthError, authenticate, has_users
+from factgate_internal.workflow import FactGate, WorkflowError
 
-DATA = Path(__file__).parent / "data"
-CONFIG = Path(__file__).parent / "config"
 st.set_page_config(page_title="FactGate Internal", layout="wide")
 ss = st.session_state
+ERRORS = (WorkflowError, ContractError, PermissionError, ValueError)
 
-st.title("FactGate Internal")
-st.caption("실제 문서는 내보내지 않고, 외부에서 검증된 근거만 망 안으로 들여온다")
 
-llm = get_llm()
+@st.cache_resource
+def get_factgate() -> FactGate:
+    return FactGate(Settings())
+
+
+try:
+    fg = get_factgate()
+except LLMConfigError as e:
+    st.error(f"로컬 LLM 설정 오류: {e}")
+    st.stop()
+
+# ---------------- 로그인 ----------------
 with st.sidebar:
-    st.subheader("설정")
-    st.write("로컬 LLM:", f"`{llm.model}`" if llm else "없음 (규칙 기반으로 동작)")
-    decoy_ratio = st.slider("미끼 비율 (실제 주장 1개당)", 0.0, 3.0, 1.0, 0.5)
-    perturb = st.checkbox("수치를 일부러 틀리게 바꾸기", value=False,
-                          help="라이너가 바로잡으며 정답과 출처를 돌려준다. 원래 틀린 문서를 점검할 때는 끄는 편이 낫다.")
-    use_mock = st.toggle("모의 수집(API 키 없이 데모)", value=not os.environ.get("LINER_API_KEY"))
-    api_key = "" if use_mock else st.text_input("LINER_API_KEY", type="password",
-                                                value=os.environ.get("LINER_API_KEY", ""))
-
-step1, step2, step3, step4 = st.tabs(["1 내부 문서", "2 반출 게이트", "3 외부 수집 (망 밖)", "4 반입·적용"])
-
-# ---------------- 1 ----------------
-with step1:
-    st.markdown("**망 안.** 문서를 올리거나 샘플(가상 금융 보고서 6건)을 쓴다. 주장을 뽑아 외부 검증 가능과 내부 고유로 나눈다.")
-    uploads = st.file_uploader("문서 올리기 (.txt)", type=["txt"], accept_multiple_files=True)
-    if st.button("주장 추출", type="primary"):
-        docs = {Path(u.name).stem: u.read().decode("utf-8") for u in uploads} if uploads else \
-            {p.stem: p.read_text(encoding="utf-8") for p in sorted((DATA / "sample_docs").glob("*.txt"))}
-        ss.docs = docs
-        ss.claims = [c for d, t in docs.items() for c in extract_claims(d, t, llm)]
-        for k in ("outbound", "reviews", "bundle", "fp_bundle", "findings"):
-            ss.pop(k, None)
-    if "claims" in ss:
-        df = pd.DataFrame([asdict(c) for c in ss.claims])[["doc_id", "kind", "text", "reason"]]
-        n_ext = (df.kind == "external").sum()
-        st.metric("외부 검증 가능 주장", f"{n_ext} / {len(df)}")
-        st.dataframe(df.style.apply(lambda r: ["background-color:#e8f5e9" if r.kind == "external" else ""] * len(r), axis=1),
-                     width="stretch", hide_index=True)
-
-# ---------------- 2 ----------------
-with step2:
-    st.markdown("**망 안 → 밖.** 일반화하고 미끼를 섞은 뒤 자동 점검한다. 체크한 항목만 반출 묶음에 들어간다.")
-    st.caption("pass·warn 항목은 기본 선택돼 있습니다. warn은 점검 내용을 읽고 체크를 유지할지 정하세요. block은 승인해도 나가지 않습니다.")
-    if "claims" not in ss:
-        st.info("1단계에서 주장을 먼저 추출하세요.")
-    else:
-        if st.button("반출 후보 만들기", type="primary"):
-            terms = load_terms(CONFIG / "sensitive_terms.txt")
-            ss.outbound, ss.mapping = build_outbound(ss.claims, terms, load_decoys(CONFIG / "decoys.txt"),
-                                                     decoy_ratio, llm, perturb)
-            mp = {m.out_claim_id: m for m in ss.mapping}
-            ss.reviews = {r["claim_id"]: r for r in (outbound_check(o, mp, terms, llm) for o in ss.outbound)}
-            ss.pop("bundle", None)
-        if "outbound" in ss:
-            rows = []
-            for o in ss.outbound:
-                r = ss.reviews[o.claim_id]
-                rows.append({"승인": r["status"] != "block", "상태": r["status"], "미끼": o.is_decoy, "반출 주장": o.text,
-                             "점검": "; ".join(r["blocks"] + r["warns"]) or "-", "레드팀": r["redteam"], "id": o.claim_id})
-            edited = st.data_editor(pd.DataFrame(rows), hide_index=True, width="stretch",
-                                    disabled=["상태", "미끼", "반출 주장", "점검", "레드팀", "id"],
-                                    column_config={"id": None})
-            approved = {r.id for r in edited.itertuples() if r.승인 and r.상태 != "block"}
-            blocked = [r.id for r in edited.itertuples() if r.승인 and r.상태 == "block"]
-            if blocked:
-                st.error(f"차단 항목 {len(blocked)}개는 승인해도 반출되지 않습니다.")
-            c1, c2 = st.columns(2)
-            c1.metric("승인된 반출 주장", len(approved))
-            if c2.button("승인하고 반출 묶음 만들기"):
+    st.subheader("FactGate Internal")
+    st.caption(f"작업 폴더: `{fg.s.home}`")
+    if "user" not in ss:
+        if not has_users(fg.s.users_path):
+            st.warning("사용자가 없습니다. 터미널에서 먼저 만드세요:\n\n"
+                       f"`factgate-internal --home {fg.s.home} user add --name 이름 --role security`")
+        with st.form("login"):
+            name = st.text_input("이름")
+            pw = st.text_input("비밀번호", type="password")
+            if st.form_submit_button("로그인"):
                 try:
-                    ss.bundle = export_outbound(ss.outbound, approved)
-                    ss.exports = ss.get("exports", []) + [export_record(ss.bundle)]
-                except (ValueError, ContractError) as e:
+                    ss.user = authenticate(fg.s.users_path, name, pw)
+                    st.rerun()
+                except AuthError as e:
                     st.error(str(e))
-            if "bundle" in ss:
-                st.success(f"반출 묶음 {len(ss.bundle['claims'])}개. 원문·미끼 여부·대응표는 들어 있지 않습니다.")
-                st.download_button("outbound_bundle.json 받기", json.dumps(ss.bundle, ensure_ascii=False, indent=2),
-                                   "outbound_bundle.json", "application/json")
-                with st.expander("망 안에만 남는 대응표"):
-                    st.dataframe(pd.DataFrame([asdict(m) for m in ss.mapping]), hide_index=True, width="stretch")
-
-# ---------------- 3 ----------------
-with step3:
-    st.markdown("**망 밖.** 반출 묶음의 주장마다 라이너 Search Agent API를 호출해 근거 지문·출처·발행일을 받아 팩트 팩을 만든다.")
-    up = st.file_uploader("반출 묶음 올리기 (없으면 2단계 결과 사용)", type=["json"], key="bundle_up")
-    bundle = json.load(up) if up else ss.get("bundle")
-    if not bundle:
-        st.info("2단계에서 반출 묶음을 만들거나 파일을 올리세요.")
-    elif st.button("외부 검증 실행", type="primary"):
-        try:
-            col = MockCollector(str(DATA / "mock_liner_responses.json")) if use_mock else LinerCollector(api_key)
-            with st.spinner(f"{col.name}로 {len(bundle['claims'])}개 주장 검증 중 (실제 API는 건당 약 30초)"):
-                ss.fp_bundle = collect(bundle, col)
-        except Exception as e:  # noqa: BLE001
-            st.error(f"수집 실패: {e}")
-    if "fp_bundle" in ss:
-        for p in ss.fp_bundle["packs"]:
-            with st.expander(f"{p['claim_text'][:60]}  ·  근거 {len(p['evidence'])}개"):
-                st.write(p["answer"])
-                for e in p["evidence"]:
-                    st.markdown(f"- [{e['num']}] {e['content']}  \n  [{e['source_title'] or e['source_url']}]({e['source_url']})")
-                st.caption(f"태그 {', '.join(p['tags'])} · 수집 {p['collected_at']} · 만료 {p['expires_at']}")
-        st.download_button("factpacks.json 받기", json.dumps(ss.fp_bundle, ensure_ascii=False, indent=2),
-                           "factpacks.json", "application/json")
-
-# ---------------- 4 ----------------
-with step4:
-    st.markdown("**밖 → 망 안.** 반입 점검 후 승인한 팩트 팩만 들여와 대응표로 원문에 다시 연결하고 실제 문서와 대조한다.")
-    up = st.file_uploader("팩트 팩 올리기 (없으면 3단계 결과 사용)", type=["json"], key="packs_up")
-    fp_bundle = json.load(up) if up else ss.get("fp_bundle")
-    if not fp_bundle or "mapping" not in ss:
-        st.info("2·3단계를 먼저 진행하세요. (대응표는 2단계를 진행한 망 안 화면에만 있습니다)")
-    elif (bundle_errors := inbound_bundle_check(fp_bundle, ss.get("exports", []))[0]):
-        st.error("팩트 팩 묶음을 거부했습니다: " + "; ".join(bundle_errors))
+        st.stop()
+    user = ss.user
+    st.write(f"**{user.name}** · {'보안 담당자' if user.role == 'security' else '작성자'}")
+    if st.button("로그아웃"):
+        del ss.user
+        st.rerun()
+    st.divider()
+    if fg.llm:
+        stt = fg.llm.status()
+        st.write("로컬 LLM:", f"`{fg.llm.model}`", "✅" if stt["ok"] else "⚠️ 연결 안 됨")
+        st.write("임베딩:", f"`{fg.llm.embed_model}`" if fg.llm.embed_model else "없음")
     else:
-        _, known = inbound_bundle_check(fp_bundle, ss.get("exports", []))
-        packs = fp_bundle["packs"]
-        rev = [inbound_check(p, known) for p in packs]
-        rdf = pd.DataFrame([{"승인": r["status"] != "block", "상태": r["status"],
-                             "점검": "; ".join(r["blocks"] + r["warns"]) or "-", "id": r["pack_id"]} for r in rev])
-        edited = st.data_editor(rdf, hide_index=True, width="stretch", disabled=["상태", "점검", "id"])
-        ok = {r.id for r in edited.itertuples() if r.승인 and r.상태 != "block"}
-        if st.button("승인한 팩트 팩 반입하고 대조", type="primary"):
-            fps = [FactPack.from_dict(p) for p in packs if p["pack_id"] in ok]
-            ss.findings = apply_factpacks(fps, ss.mapping, llm)
-        if "findings" in ss:
-            f = ss.findings
-            c = st.columns(3)
-            for col, v in zip(c, ["불일치 의심", "확인 불가", "일치"]):
-                col.metric(v, sum(x.verdict == v for x in f))
-            icon = {"불일치 의심": "🔴", "확인 불가": "🟡", "일치": "🟢"}
-            for x in f:
-                with st.container(border=True):
-                    st.markdown(f"{icon.get(x.verdict, '')} **{x.verdict}** · {x.doc_id}")
-                    st.markdown(f"문서 문장: {x.original_text}")
-                    st.caption(x.detail)
-                    for cf in x.correct_facts:
-                        st.markdown(f"- 근거: {cf}")
-                    for a in x.actions:
-                        st.checkbox(a, key=f"{x.pack_id}-{a}")
-                    st.caption(" · ".join(f"[{s['title'] or s['url']}]({s['url']}) ({s['date']})" for s in x.sources))
-            st.download_button("검토 보고서(report.md) 받기", report_markdown(f), "report.md", "text/markdown")
+        st.write("로컬 LLM: 없음 (규칙 기반 데모 모드)")
+
+is_security = user.role == "security"
+st.title("FactGate Internal")
+st.caption("실제 문서는 망 안에 두고, 합성 주장만 내보내고, 검사를 통과한 근거만 들여온다")
+t1, t2, t3, t4, t5 = st.tabs(["① 문서·주장", "② 합성·반출 승인", "③ 외부 수집 (망 밖·참조)", "④ 반입·적용", "감사 로그"])
+
+# ---------------- ① 문서·주장 ----------------
+with t1:
+    st.markdown("문서를 올리면 본문과 표를 나누고, 본문에서 주장을 뽑아 **외부 검증 가능 / 내부 고유**로 분류합니다. "
+                "표(정형 데이터)는 MVP에서 주장 추출 대상이 아닙니다.")
+    ups = st.file_uploader("문서 올리기", type=["txt", "md", "docx", "pdf", "xlsx", "hwpx", "hwp"], accept_multiple_files=True)
+    c1, c2 = st.columns(2)
+    if c1.button("올린 문서 수집", disabled=not ups):
+        for r in fg.ingest([(u.name, u.getvalue()) for u in ups], user.name):
+            show = {"ok": st.success, "duplicate": st.warning}.get(r.status, st.error)
+            show(f"{r.filename}: {r.status} {r.message} (본문 {r.text_blocks}, 표 {r.table_blocks})")
+    if c2.button("샘플 문서 6건 수집"):
+        files = [(p.name, p.read_bytes()) for p in sorted((PACKAGE_ROOT / "data" / "sample_docs").glob("*.txt"))]
+        fg.ingest(files, user.name)
+    docs = pd.DataFrame([dict(r) for r in fg.store.all("SELECT doc_id, filename, fmt, n_text_blocks, n_table_blocks, "
+                                                         "uploaded_by, uploaded_at FROM documents")])
+    if not docs.empty:
+        st.dataframe(docs, hide_index=True, width="stretch")
+        if st.button("주장 추출 (아직 추출하지 않은 문서)", type="primary"):
+            res = fg.extract(user.name)
+            st.success(f"{len(res)}개 문서에서 추출" if res else "새로 추출할 문서가 없습니다")
+    rows = fg.store.all("SELECT c.claim_id, d.filename, c.location, c.kind, c.method, c.text, c.reason, "
+                        "(SELECT 1 FROM mapping m WHERE m.source_claim_id = c.claim_id) AS used "
+                        "FROM claims c JOIN documents d USING (doc_id) ORDER BY c.rowid")
+    if rows:
+        df = pd.DataFrame([dict(r) for r in rows])
+        df["used"] = df["used"].fillna(0).astype(bool)
+        st.metric("외부 검증 가능 주장", f"{(df.kind == 'external').sum()} / {len(df)}")
+        edited = st.data_editor(
+            df, hide_index=True, width="stretch",
+            column_config={"kind": st.column_config.SelectboxColumn("분류", options=["external", "internal"]),
+                           "used": st.column_config.CheckboxColumn("합성됨"), "claim_id": None},
+            disabled=["filename", "location", "method", "text", "reason", "used"])
+        changed = edited[edited.kind != df.kind]
+        if not changed.empty and st.button(f"분류 변경 {len(changed)}건 저장"):
+            for r in changed.itertuples():
+                try:
+                    fg.reclassify(r.claim_id, r.kind, user.name)
+                except ERRORS as e:
+                    st.error(f"{r.text[:30]}…: {e}")
+            st.rerun()
+    with st.expander("민감어 사전 (회사·거래처·프로젝트명)"):
+        text = st.text_area("한 줄에 하나", fg.s.sensitive_terms_path.read_text(encoding="utf-8")
+                            if fg.s.sensitive_terms_path.exists() else "", height=160)
+        if st.button("사전 저장"):
+            st.success(f"{fg.update_sensitive_terms(text, user.name)}개 저장")
+
+# ---------------- ② 합성·반출 승인 ----------------
+with t2:
+    st.markdown("외부 검증 가능 주장을 일반화 사다리로 합성하고 미끼를 섞은 뒤 자동 점검합니다. "
+                "**block**은 승인할 수 없고, **warn**은 사유를 확인해야 승인됩니다.")
+    with st.form("synth"):
+        a, b, c, d = st.columns(4)
+        ratio = a.number_input("미끼 비율 (진짜 1개당)", 0.0, 3.0, float(fg.s.decoy_ratio), 0.25)
+        perturb = b.checkbox("수치 일부러 틀리게 (L2)")
+        rangeize = c.checkbox("건수·인원 범위화 (L2)")
+        decomp = d.checkbox("질의 분해 (L4, LLM 필요)", disabled=fg.llm is None)
+        if st.form_submit_button("합성하고 점검", type="primary"):
+            try:
+                ss.run_id = fg.synthesize(user.name, SynthOptions(ratio, perturb, rangeize, decomp))
+            except ERRORS as e:
+                st.error(str(e))
+    runs = [r["run_id"] for r in fg.store.all("SELECT run_id FROM synth_runs ORDER BY created_at DESC")]
+    if runs:
+        run_id = st.selectbox("합성 회차", runs, index=runs.index(ss.run_id) if ss.get("run_id") in runs else 0)
+        batch = fg.store.one("SELECT * FROM gate_results WHERE target_id = ? AND gate = 'out_batch'", run_id)
+        detail = loads(batch["detail"])
+        st.write(f"진짜 {detail['real']}개 · 미끼 {detail['decoys']}개 · 문서 {detail['docs']}개")
+        for w in loads(batch["warns"]) + detail.get("notes", []):
+            st.warning(w)
+        approved = fg._approved_ids("out")
+        rows = fg.store.all(
+            "SELECT s.out_claim_id, s.is_decoy, s.level, s.text, m.original_text, g.status, g.blocks, g.warns, g.detail "
+            "FROM synth_claims s JOIN gate_results g ON g.target_id = s.out_claim_id AND g.gate = 'out' "
+            "LEFT JOIN mapping m ON m.out_claim_id = s.out_claim_id WHERE s.run_id = ?", run_id)
+        sel_warn = st.toggle("warn 항목도 미리 선택", key="sel_warn_out")
+        table = pd.DataFrame([{
+            "승인": r["status"] in (("pass", "warn") if sel_warn else ("pass",)) and r["out_claim_id"] not in approved,
+            "상태": "승인됨" if r["out_claim_id"] in approved else r["status"],
+            "미끼": bool(r["is_decoy"]), "단계": f"L{r['level']}" if not r["is_decoy"] else "-",
+            "원문 (망 안 전용)": r["original_text"] or "", "합성 주장 (반출)": r["text"],
+            "점검": "; ".join(loads(r["blocks"]) + loads(r["warns"])) or "-",
+            "레드팀": loads(r["detail"]).get("redteam", ""), "id": r["out_claim_id"]} for r in rows])
+        ed = st.data_editor(table, hide_index=True, key=f"ed_out_{sel_warn}", width="stretch", column_config={"id": None},
+                            disabled=[c for c in table.columns if c != "승인"])
+        chosen = [r.id for r in ed.itertuples() if r.승인 and r.상태 in ("pass", "warn")]
+        has_warn = any(r.상태 == "warn" for r in ed.itertuples() if r.승인)
+        ack = st.checkbox("선택한 warn 항목의 사유를 확인했습니다", disabled=not has_warn)
+        note = st.text_input("승인 메모")
+        if st.button(f"선택 {len(chosen)}건 반출 승인", disabled=not (is_security and chosen)):
+            try:
+                ss.ap_out = fg.approve("out", chosen, user, ack_warn=ack, note=note)
+                ss.out_bundles = fg.export(ss.ap_out, user.name)
+                st.rerun()
+            except ERRORS as e:
+                st.error(str(e))
+        if not is_security:
+            st.info("반출 승인은 보안 담당자만 할 수 있습니다.")
+    bundles = fg.store.all("SELECT * FROM bundles WHERE direction = 'out' ORDER BY created_at DESC")
+    if bundles:
+        st.subheader("반출 묶음")
+        st.caption("원문·문서 ID·미끼 여부·대응표는 들어 있지 않습니다. 반출 권장 시각에 맞춰 망연계로 보내세요.")
+        for bnd in bundles:
+            p = Path(bnd["file_path"])
+            col1, col2 = st.columns([3, 1])
+            col1.write(f"`{bnd['bundle_id']}` · 주장 {len(loads(bnd['claim_ids']))}개 · 반출 권장 {bnd['send_after']} · "
+                       f"승인 `{bnd['approval_id']}`")
+            if p.exists():
+                col2.download_button("받기", p.read_bytes(), p.name, "application/json", key=f"dl-{bnd['bundle_id']}")
+
+# ---------------- ③ 외부 수집 (참조 구현) ----------------
+with t3:
+    st.info("이 단계는 실제로는 망 밖 PC에서 FactGate External(Vercel)로 합니다. 여기서는 데모용 파이썬 참조 구현을 씁니다.")
+    up = st.file_uploader("반출 묶음 (outbound bundle)", type=["json"], key="ob_up")
+    if up and st.button("모의 수집 실행"):
+        try:
+            ss.fp_bundle = collect(json.load(up), MockCollector(str(PACKAGE_ROOT / "data" / "mock_liner_responses.json")))
+        except ERRORS as e:
+            st.error(str(e))
+    if ss.get("fp_bundle"):
+        st.success(f"팩트 팩 {len(ss.fp_bundle['packs'])}개")
+        st.download_button("팩트 팩 묶음 받기", json.dumps(ss.fp_bundle, ensure_ascii=False, indent=2),
+                           f"{ss.fp_bundle['bundle_id']}.json", "application/json")
+
+# ---------------- ④ 반입·적용 ----------------
+with t4:
+    st.markdown("팩트 팩 묶음을 올리면 묶음 단위(스키마·해시·반출 기록 대조)와 팩 단위(지시문 주입·출처·만료) 점검을 합니다.")
+    up = st.file_uploader("팩트 팩 묶음", type=["json"], key="fp_up")
+    if up and st.button("반입 점검"):
+        try:
+            r = fg.receive(json.load(up), user.name)
+            st.success(f"{r['bundle_id']}: 팩 {r['packs']}개, {r['checks']}")
+        except ContractError as e:
+            st.error("묶음 전체를 거부했습니다: " + "; ".join(e.errors))
+        except ERRORS as e:
+            st.error(str(e))
+    approved_in = fg._approved_ids("in")
+    rows = fg.store.all("SELECT f.pack_id, f.json, g.status, g.blocks, g.warns FROM factpacks f "
+                        "JOIN gate_results g ON g.target_id = f.pack_id AND g.gate = 'in'")
+    pending = [r for r in rows if r["pack_id"] not in approved_in]
+    if pending:
+        sel_warn_in = st.toggle("warn 항목도 미리 선택", key="sel_warn_in")
+        tbl = pd.DataFrame([{"승인": r["status"] in (("pass", "warn") if sel_warn_in else ("pass",)), "상태": r["status"],
+                             "주장": loads(r["json"])["claim_text"][:60], "근거 수": len(loads(r["json"])["evidence"]),
+                             "점검": "; ".join(loads(r["blocks"]) + loads(r["warns"])) or "-", "id": r["pack_id"]}
+                            for r in pending])
+        ed = st.data_editor(tbl, hide_index=True, key=f"ed_in_{sel_warn_in}", width="stretch", column_config={"id": None},
+                            disabled=[c for c in tbl.columns if c != "승인"])
+        chosen = [r.id for r in ed.itertuples() if r.승인 and r.상태 != "block"]
+        ack = st.checkbox("선택한 warn 항목의 사유를 확인했습니다", key="ack_in")
+        if st.button(f"선택 {len(chosen)}건 반입 승인하고 대조", disabled=not (is_security and chosen)):
+            try:
+                ap_in = fg.approve("in", chosen, user, ack_warn=ack)
+                fg.apply(ap_in, user.name)
+                st.rerun()
+            except ERRORS as e:
+                st.error(str(e))
+    findings = fg.findings()
+    if findings:
+        cols = st.columns(3)
+        for col, v in zip(cols, ["불일치 의심", "확인 불가", "일치"]):
+            col.metric(v, sum(f.verdict == v for f in findings))
+        icon = {"불일치 의심": "🔴", "확인 불가": "🟡", "일치": "🟢"}
+        names = {r["doc_id"]: r["filename"] for r in fg.store.all("SELECT doc_id, filename FROM documents")}
+        for f in findings:
+            with st.container(border=True):
+                st.markdown(f"{icon.get(f.verdict, '')} **{f.verdict}** · {names.get(f.doc_id, f.doc_id)}")
+                st.markdown(f"문서 문장: {f.original_text}")
+                st.caption(f.detail)
+                for cf in f.correct_facts:
+                    st.markdown(f"- 근거: {cf}")
+                st.caption(" · ".join(f"[{s['title'] or s['url']}]({s['url']}) ({s['date']})" for s in f.sources))
+        st.download_button("검토 보고서(report.md) 받기", fg.report(), "report.md", "text/markdown")
+
+# ---------------- 감사 로그 ----------------
+with t5:
+    if st.button("감사 로그 검증"):
+        problems = fg.verify_audit()
+        if problems:
+            st.error("\n".join(problems))
+        else:
+            st.success("해시 체인 검증 통과")
+    st.dataframe(pd.DataFrame(fg.audit_rows()), hide_index=True, width="stretch")

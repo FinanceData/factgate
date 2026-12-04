@@ -12,13 +12,17 @@ dependencies = [
   "jsonschema>=4.21",
   "streamlit>=1.40",
   "pandas>=2.0",
+  "python-docx>=1.1",
+  "pypdf>=4.0",
+  "openpyxl>=3.1",
+  "olefile>=0.47",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
 
 [project.scripts]
-factgate-internal = "factgate_internal.pipeline:main"
+factgate-internal = "factgate_internal.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["factgate_internal*"]

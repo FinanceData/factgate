@@ -24,7 +24,7 @@
 | LLM | 로컬 LLM (OpenAI 호환 엔드포인트: Ollama / vLLM / LM Studio) | 없음 (외부 리서치 API 사용) |
 | 네트워크 | 외부 연결 없음 | 라이너 API 한 곳만 호출 |
 | 상태 저장 | SQLite + 벡터 DB + 해시 체인 감사 로그 | **무상태** (서버에 아무것도 저장하지 않음) |
-| 기술 | Python 3.11, Streamlit, Typer CLI | Next.js (App Router), TypeScript, Vercel Functions |
+| 기술 | Python 3.11, Streamlit, argparse CLI | Next.js (App Router), TypeScript, Vercel Functions |
 
 두 도구는 네트워크나 코드로 연결되지 않는다. **JSON 파일 두 종류**(반출 묶음, 팩트 팩 묶음)만 기존 망연계 시스템을 거쳐 오간다. 이 파일 형식(§6 데이터 계약)이 두 도구 사이의 유일한 인터페이스다.
 
@@ -256,18 +256,21 @@ SQLite 테이블
 | ③ 반입 승인 | 보안 담당자 | 팩트 팩 묶음 업로드, 팩별 점검 결과, 승인 → 내부 적용 실행 |
 | ④ 검토 | 작성자 | 문서 뷰어, 판정 배지, 근거·출처·날짜, 보고서 내보내기, 감사 로그 조회 |
 
-역할은 MVP에서 `author`, `security` 두 개이며, 로컬 계정 파일(`config/users.yaml`, 비밀번호 해시)로 로그인한다.
+역할은 MVP에서 `author`, `security` 두 개이며, 로컬 계정 파일(`$FACTGATE_HOME/users.toml`, PBKDF2-SHA256 비밀번호 해시, 권한 600)로 로그인한다. 계정은 `factgate-internal user add`로 만든다.
 
 ### 4.9 CLI
 
 ```bash
-factgate-internal ingest   --docs ./docs_in
-factgate-internal outbound --decoy-ratio 0.5 --perturb      # 합성 + 반출 게이트 점검
-factgate-internal approve  --gate out --ids all --approver kim
-factgate-internal export   --out ./transfer/outbound_bundle.json
-factgate-internal inbound  --packs ./transfer/factpacks.json # 반입 게이트 점검
-factgate-internal approve  --gate in  --ids all --approver kim
-factgate-internal apply    --report ./report.md
+factgate-internal user add --name kim --role security --password-stdin
+factgate-internal ingest   ./docs_in/*                      # 문서 수집 (SHA-256 중복 제거)
+factgate-internal extract                                   # 주장 추출·분류
+factgate-internal synthesize --decoy-ratio 0.5 --perturb    # 합성 + 반출 게이트 점검
+factgate-internal review                                    # 원문 ↔ 합성 ↔ 점검 결과
+factgate-internal approve  --gate out --ids all --approver kim --password-stdin [--ack-warn]
+factgate-internal export   --approval ap-…                  # $FACTGATE_HOME/outbox/ob-….json (묶음 분할, 반출 권장 시각)
+factgate-internal receive  ./transfer/fp-….json             # 반입 게이트 점검
+factgate-internal approve  --gate in  --ids all --approver kim --password-stdin
+factgate-internal apply    --approval ap-… --report ./report.md
 factgate-internal audit verify
 factgate-internal demo                                      # 샘플 6건, 모의 수집으로 전체 실행
 ```
@@ -457,9 +460,9 @@ factgate/
 │   ├── tools/make_examples.py # 예시 재생성 (파이썬 구현이 기준값)
 │   └── ts/                    # canonical.ts, validate.ts, types.ts (TS 구현)
 ├── internal/                  # FactGate Internal (망 안, 파이썬)
-│   ├── factgate_internal/     # ingest, extract, synthesize, decoy, gate_out, gate_in, apply, llm, store, audit, cli
+│   ├── factgate_internal/     # config, store, audit, users, ingest, extract, synthesize, gates, apply, llm, workflow, cli
 │   ├── app.py                 # Streamlit 화면
-│   ├── config/                # sensitive_terms.txt, allowed_domains.txt, decoys.txt, users.yaml
+│   ├── config/                # sensitive_terms.txt, allowed_domains.txt, decoys.txt (사용자는 $FACTGATE_HOME/users.toml)
 │   ├── data/sample_docs/      # 가상 금융 보고서 T1~T6
 │   ├── tests/
 │   ├── pyproject.toml
@@ -519,8 +522,8 @@ MVP 측정 지표
 
 | 주차 | 마일스톤 | 산출물 | 완료 조건 |
 | --- | --- | --- | --- |
-| 1 | M0 골격과 계약 | 모노레포, `/contracts` 스키마·예시·정규화 해시(파이썬·TS), CI | 계약 테스트 통과 |
-| 2~3 | M1 내부 도구: 반출 측 | IN-1~IN-5, IN-9, IN-10. 프로토타입 이식, SQLite, 감사 로그, 로컬 LLM 연결, 화면 ①② | 샘플 6건으로 반출 묶음 생성, 금지 필드 0 |
+| 1 | M0 골격과 계약 ✅ | 모노레포, `/contracts` 스키마·예시·정규화 해시(파이썬·TS), CI | 계약 테스트 통과 |
+| 2~3 | M1 내부 도구: 반출 측 ✅ | IN-1~IN-5, IN-9, IN-10. 프로토타입 이식, SQLite, 감사 로그, 로컬 LLM 연결, 화면 ①② | 샘플 6건으로 반출 묶음 생성, 금지 필드 0 |
 | 4 | M2 외부 도구 | EX-1~EX-8. Next.js 앱, 라이너·모의 수집기, Vercel 미리보기 배포 | 키 없이 모의 모드 완주, 실제 키로 T1 수집 |
 | 5 | M3 내부 도구: 반입·적용 | IN-6~IN-8. 반입 게이트, 대조 판정, Chroma 적재, 화면 ③④ | 데모 종단 테스트 6/6 |
 | 6 | M4 통합과 측정 | 수동 망연계 한 사이클, 재식별 레드팀 측정, 문서 정리 | §9 지표 측정값 기록 |

@@ -10,15 +10,18 @@ from urllib.parse import urlparse
 
 from .contracts import build_outbound_bundle, factpack_bundle_errors
 from .extract import INTERNAL_MARKERS, INTERNAL_PATTERNS
-from .llm import LocalLLM
+from .llm import LLMError, LocalLLM, cosine
 from .models import FactPack, MappingRow, OutboundClaim
 
 PII_PATTERNS = {
     "주민등록번호": re.compile(r"\d{6}-[1-4]\d{6}"),
+    "카드번호": re.compile(r"\d{4}-\d{4}-\d{4}-\d{4}"),
+    "사업자등록번호": re.compile(r"\b\d{3}-\d{2}-\d{5}\b"),
     "계좌·전화번호": re.compile(r"\d{2,6}-\d{2,6}-\d{2,8}"),
     "이메일": re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"),
-    "카드번호": re.compile(r"\d{4}-\d{4}-\d{4}-\d{4}"),
 }
+# 반출 문장에 남으면 안 되는 내부 업무 표현 (추출 단계 표지에 더해)
+GATE_INTERNAL_MARKERS = ["품의", "결재", "대외비", "사내", "임원회의"]
 
 
 def _ngrams(s: str, n: int = 3) -> set[str]:
@@ -37,8 +40,8 @@ REDTEAM_SYSTEM = """너는 재식별 공격자다. 아래 주장만 보고 이 �
 
 
 def outbound_check(oc: OutboundClaim, mapping: dict[str, MappingRow], sensitive_terms: list[str],
-                   llm: LocalLLM | None = None, sim_warn: float = 0.85) -> dict:
-    """반출 전 자동 점검. block은 반출 금지, warn은 승인자 확인 필요."""
+                   llm: LocalLLM | None = None, sim_warn: float = 0.85, cos_warn: float = 0.92) -> dict:
+    """반출 전 자동 점검(주장 단위). block은 반출 금지, warn은 승인자가 사유를 확인해야 승인 가능."""
     blocks, warns = [], []
     for name, pat in PII_PATTERNS.items():
         if pat.search(oc.text):
@@ -46,21 +49,66 @@ def outbound_check(oc: OutboundClaim, mapping: dict[str, MappingRow], sensitive_
     for term in sensitive_terms:
         if term in oc.text:
             blocks.append(f"민감어 '{term}' 잔존")
-    if any(m in oc.text for m in INTERNAL_MARKERS) or any(p.search(oc.text) for p in INTERNAL_PATTERNS):
+    if (any(m in oc.text for m in INTERNAL_MARKERS + GATE_INTERNAL_MARKERS)
+            or any(p.search(oc.text) for p in INTERNAL_PATTERNS)):
         blocks.append("내부 표현 잔존")
     row = mapping.get(oc.claim_id)
     sim = similarity(oc.text, row.original_text) if row else 0.0
     if row and sim >= sim_warn:
-        warns.append(f"원문과 유사도 {sim:.2f} (문체 지문 위험, 내용 확인 필요)")
+        warns.append(f"원문과 문자 유사도 {sim:.2f} (문체 지문 위험, 내용 확인 필요)")
+    cos = None
+    if row and llm is not None and llm.embed_model:
+        try:
+            va, vb = llm.embed([oc.text, row.original_text])
+            cos = cosine(va, vb)
+            if cos >= cos_warn:
+                warns.append(f"원문과 의미 유사도 {cos:.2f}")
+        except LLMError as e:
+            warns.append(f"임베딩 유사도 점검 실패: {e}")
     redteam = "미실행(로컬 LLM 없음)"
     if llm is not None:
-        rt = llm.chat_json(REDTEAM_SYSTEM, oc.text)
-        redteam = f"식별 가능: {rt.get('guess', '')}" if rt.get("identifiable") else "식별 불가"
-        if rt.get("identifiable"):
-            blocks.append("재식별 레드팀이 대상 추정에 성공")
+        try:
+            rt = llm.chat_json(REDTEAM_SYSTEM, oc.text)
+            if isinstance(rt, dict) and rt.get("identifiable"):
+                redteam = f"식별 가능: {rt.get('guess', '')}"
+                blocks.append("재식별 레드팀이 대상 추정에 성공")
+            else:
+                redteam = "식별 불가"
+        except LLMError as e:
+            redteam = "실행 실패"
+            warns.append(f"재식별 레드팀 실행 실패, 사람이 확인 필요: {e}")
     status = "block" if blocks else ("warn" if warns else "pass")
     return {"claim_id": oc.claim_id, "status": status, "blocks": blocks, "warns": warns,
-            "similarity": round(sim, 2), "redteam": redteam}
+            "similarity": round(sim, 2), "cosine": None if cos is None else round(cos, 3), "redteam": redteam}
+
+
+def batch_check(outbound: list[OutboundClaim], mapping: list[MappingRow], decoy_ratio: float,
+                max_per_bundle: int) -> dict:
+    """반출 후보 묶음 전체에 대한 점검. 결과는 warn까지만 낸다(승인 화면에 표시)."""
+    warns = []
+    real = [o for o in outbound if not o.is_decoy]
+    n_decoy = len(outbound) - len(real)
+    if real and n_decoy < round(len(real) * decoy_ratio):
+        warns.append(f"미끼 비율 부족: 진짜 {len(real)}개에 미끼 {n_decoy}개 (설정 {decoy_ratio})")
+    by_doc: dict[str, int] = {}
+    for m in mapping:
+        by_doc[m.doc_id] = by_doc.get(m.doc_id, 0) + 1
+    if by_doc:
+        doc, n = max(by_doc.items(), key=lambda kv: kv[1])
+        if len(by_doc) == 1:
+            warns.append("한 문서에서만 나온 주장: 문서 간 섞기 효과가 없음")
+        elif n / len(mapping) > 0.5:
+            warns.append(f"한 문서 비중 {n / len(mapping):.0%} (50% 초과)")
+    if len(outbound) > max_per_bundle:
+        warns.append(f"묶음 최대 {max_per_bundle}개를 넘어 여러 묶음으로 나눠 반출함")
+    return {"status": "warn" if warns else "pass", "blocks": [], "warns": warns,
+            "real": len(real), "decoys": n_decoy, "docs": len(by_doc)}
+
+
+def load_allowed_domains(path) -> list[str]:
+    from .config import read_list
+    from pathlib import Path
+    return read_list(Path(path)) or list(DEFAULT_ALLOWED_DOMAINS)
 
 
 def export_outbound(claims: list[OutboundClaim], approved_ids: set[str], pack_ttl_days: int | None = None) -> dict:

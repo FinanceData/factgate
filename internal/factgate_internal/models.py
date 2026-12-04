@@ -26,10 +26,11 @@ class Claim:
     """망 안: 원문 문서에서 뽑은 주장."""
     claim_id: str
     doc_id: str
-    sentence_index: int
+    location: str  # 블록 위치 + 문장 번호, 예: "p3.s2", "sec0:p4.s1"
     text: str
     kind: str  # "external" (외부 검증 가능) | "internal" (내부 고유)
     reason: str = ""
+    method: str = "rule"  # "rule" | "llm"
 
 
 @dataclass

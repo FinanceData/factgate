@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from .llm import LocalLLM
+from .llm import LLMError, LocalLLM
 from .models import Claim, new_id
 
 # 이 표현이 있으면 회사 내부 정보로 본다
@@ -68,14 +68,46 @@ EXTRACT_SYSTEM = """너는 금융회사 내부 문서 검토 보조자다. 문�
 출력: {"claims":[{"text":"...","kind":"external|internal","reason":"..."}]}"""
 
 
-def extract_claims(doc_id: str, text: str, llm: LocalLLM | None = None) -> list[Claim]:
-    claims: list[Claim] = []
-    if llm is not None:
-        data = llm.chat_json(EXTRACT_SYSTEM, text)
-        for i, c in enumerate(data.get("claims", [])):
-            claims.append(Claim(new_id("s"), doc_id, i, c["text"], c.get("kind", "internal"), c.get("reason", "")))
-        return claims
-    for i, s in enumerate(split_sentences(text)):
+def _rule_claims(doc_id: str, location: str, text: str) -> list[Claim]:
+    out = []
+    for i, s in enumerate(split_sentences(text), 1):
         kind, t, reason = _rule_classify(s)
-        claims.append(Claim(new_id("s"), doc_id, i, t if kind == "external" else s, kind, reason))
+        out.append(Claim(new_id("s"), doc_id, f"{location}.s{i}", t if kind == "external" else s, kind, reason, "rule"))
+    return out
+
+
+def _llm_claims(doc_id: str, location: str, text: str, llm: LocalLLM) -> list[Claim]:
+    data = llm.chat_json(EXTRACT_SYSTEM, text)
+    out = []
+    for i, c in enumerate(data.get("claims", []) if isinstance(data, dict) else [], 1):
+        t = str(c.get("text", "")).strip()
+        if not t:
+            continue
+        kind = c.get("kind") if c.get("kind") in ("external", "internal") else "internal"
+        out.append(Claim(new_id("s"), doc_id, f"{location}.c{i}", t, kind, str(c.get("reason", "")), "llm"))
+    return out
+
+
+def extract_from_blocks(doc_id: str, blocks: list[tuple[str, str]], llm: LocalLLM | None = None,
+                        on_fallback=None) -> list[Claim]:
+    """blocks: [(location, text)] — 본문(text) 블록만 넘긴다.
+
+    LLM이 있으면 블록마다 LLM으로, 실패하면 그 블록만 규칙으로 처리한다(on_fallback(location, 사유) 호출).
+    """
+    claims: list[Claim] = []
+    for location, text in blocks:
+        if llm is not None:
+            try:
+                claims += _llm_claims(doc_id, location, text, llm)
+                continue
+            except LLMError as e:
+                if on_fallback:
+                    on_fallback(location, str(e))
+        claims += _rule_claims(doc_id, location, text)
     return claims
+
+
+def extract_claims(doc_id: str, text: str, llm: LocalLLM | None = None) -> list[Claim]:
+    """문서 전체 텍스트에서 추출(프로토타입 호환). 줄을 블록으로 본다."""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    return extract_from_blocks(doc_id, [(f"p{i}", ln) for i, ln in enumerate(lines, 1)], llm)

@@ -1,0 +1,13 @@
+# 반입 게이트의 출처 도메인 허용 목록. 이 목록 밖 출처는 warn으로 표시된다.
+# 하위 도메인까지 허용된다(예: go.kr이면 fsc.go.kr도 허용).
+fsc.go.kr
+fss.or.kr
+bok.or.kr
+kdi.re.kr
+law.go.kr
+easylaw.go.kr
+kostat.go.kr
+kdic.or.kr
+go.kr
+or.kr
+re.kr

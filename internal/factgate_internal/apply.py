@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from .llm import LocalLLM
+from .llm import LLMError, LocalLLM
 from .models import FactPack, MappingRow
 
 # 숫자 + 단위 (%, %p, 원, 만원, 억원, 조원, 일, 년, 월)
@@ -122,9 +122,14 @@ def apply_factpacks(packs: list[FactPack], mapping: list[MappingRow], llm: Local
         row = by_out.get(fp.claim_id)
         if row is None:  # 미끼 응답은 대응표에 없으므로 버린다
             continue
+        res = None
         if llm is not None:
             ev = "\n".join(f"[{e.num}] {e.content} ({e.source_url})" for e in fp.evidence)
-            res = llm.chat_json(JUDGE_SYSTEM, f"내부 문장: {row.original_text}\n\n외부 근거:\n{ev}")
+            try:
+                res = llm.chat_json(JUDGE_SYSTEM, f"내부 문장: {row.original_text}\n\n외부 근거:\n{ev}")
+            except LLMError:
+                res = None  # 규칙 판정으로 폴백
+        if isinstance(res, dict):
             verdict, detail = res.get("verdict", "확인 불가"), res.get("detail", "")
             correct, actions = res.get("correct_facts", []), res.get("actions", [])
         else:
