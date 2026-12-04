@@ -22,7 +22,7 @@ FactGate Internal(망 안)과 FactGate External(망 밖)은 코드로 연결되�
 | 언어 | 구현 | 쓰는 곳 |
 | --- | --- | --- |
 | Python | [`internal/factgate_internal/contracts.py`](../internal/factgate_internal/contracts.py) | FactGate Internal |
-| TypeScript | [`ts/`](ts/) (`canonical.ts`, `validate.ts`, `types.ts`) | FactGate External (예정) |
+| TypeScript | [`ts/`](ts/) (`canonical.ts`, `validate.ts`, `types.ts`) | FactGate External (`external/lib/contracts`에 사본, `npm run sync`) |
 
 두 구현은 [`examples/`](examples/)의 같은 파일로 테스트합니다.
 

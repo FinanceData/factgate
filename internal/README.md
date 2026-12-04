@@ -44,7 +44,7 @@ synthesize [--decoy-ratio 0.5] [--rangeize] [--perturb] [--decompose] [--seed N]
 review [--run RUN_ID]                            # 원문 ↔ 합성 ↔ 점검 결과
 approve --gate out|in --ids all|c-…,c-… --approver lee --password-stdin [--ack-warn] [--note …]
 export --approval ap-…                           # outbox/에 묶음 파일, 반출 권장 시각(send_after)과 함께
-collect --bundle ob-….json --out DIR [--mock]    # [망 밖 참조 구현] 저장소를 쓰지 않음
+collect --bundle ob-….json --out DIR [--mock]    # [망 밖 참조 구현] 운영은 external/(Next.js). 저장소를 쓰지 않음
 receive fp-….json                                # 반입 게이트
 apply --approval ap-… [--report report.md]
 audit verify | audit show [--limit N]

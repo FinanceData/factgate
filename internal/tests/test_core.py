@@ -46,3 +46,19 @@ def test_inbound_gate_blocks_injection_and_unknown_id():
 
 def test_citation_formats():
     assert citation_numbers("가 ((1)) 나 [2]") == [1, 2]
+
+
+def test_factpack_normalizes_dates_and_limits():
+    """external/lib/factpack.test.ts와 같은 규칙: 날짜는 YYYY-MM-DD만, 계약 상한에 맞춰 자름."""
+    from datetime import date
+    from factgate_internal.collector import normalize_date
+    data = {"answer": "다" * 25000,
+            "references": [{"url": "https://a.kr", "date": "2026-11-18T09:00:00+09:00"}, {"title": "t", "date": "어제"}, "junk"],
+            "referenceChunks": [{"num": "x", "content": "근거"}, {"content": ""}]
+                               + [{"num": i, "content": "가" * 30000} for i in range(2, 80)]}
+    p = build_factpack("c-00000001", "나" * 900, data, today=date(2026, 12, 4)).to_dict()
+    assert [s["date"] for s in p["sources"]] == ["2026-11-18", ""]
+    assert p["evidence"][0]["num"] == 1 and len(p["evidence"]) == 50
+    assert len(p["evidence"][1]["content"]) == 20000 and len(p["answer"]) == 20000 and len(p["claim_text"]) == 500
+    assert p["expires_at"] == "2027-03-04"
+    assert normalize_date("2026-01-02 10:00") == "2026-01-02" and normalize_date("20260102") == ""

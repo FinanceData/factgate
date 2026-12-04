@@ -11,3 +11,5 @@ node_modules/
 !.env.example
 factgate-home/
 factgate-demo/
+next-env.d.ts
+*.tsbuildinfo

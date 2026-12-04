@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:factgate:contracts:factpack-bundle:v1",
+  "title": "FactGate 팩트 팩 묶음 v1",
+  "description": "망 밖(FactGate External) → 망 안(FactGate Internal)으로 들어오는 파일. 근거 지문과 출처만 담는다. 모르는 필드가 있으면 거부한다.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "bundle_id", "source_bundle", "collector", "created_at", "packs", "manifest"],
+  "properties": {
+    "format": { "const": "factgate-factpack/v1" },
+    "bundle_id": { "type": "string", "pattern": "^fp-[0-9a-f]{8}$" },
+    "source_bundle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bundle_id", "sha256"],
+      "properties": {
+        "bundle_id": { "type": "string", "pattern": "^ob-[0-9a-f]{8}$" },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "collector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "api"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z0-9-]{1,40}$" },
+        "api": { "type": "string", "maxLength": 80 }
+      }
+    },
+    "created_at": { "$ref": "#/$defs/datetime" },
+    "packs": {
+      "type": "array",
+      "maxItems": 500,
+      "items": { "$ref": "#/$defs/pack" }
+    },
+    "manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pack_count", "sha256"],
+      "properties": {
+        "pack_count": { "type": "integer", "minimum": 0 },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    }
+  },
+  "$defs": {
+    "pack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pack_id", "claim_id", "claim_text", "answer", "evidence", "sources", "tags", "collected_at", "expires_at", "raw_response_sha256"],
+      "properties": {
+        "pack_id": { "type": "string", "pattern": "^p-[0-9a-f]{8}$" },
+        "claim_id": { "type": "string", "pattern": "^c-[0-9a-f]{8}$" },
+        "claim_text": { "type": "string", "maxLength": 500 },
+        "answer": { "type": "string", "maxLength": 20000 },
+        "evidence": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/evidence" } },
+        "sources": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/source" } },
+        "tags": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 40 } },
+        "collected_at": { "$ref": "#/$defs/date" },
+        "expires_at": { "$ref": "#/$defs/date" },
+        "raw_response_sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["num", "content", "source_url", "source_title"],
+      "properties": {
+        "num": { "type": "integer", "minimum": 1 },
+        "content": { "type": "string", "maxLength": 20000 },
+        "source_url": { "type": "string", "maxLength": 2048 },
+        "source_title": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "url", "date", "search_query"],
+      "properties": {
+        "title": { "type": "string", "maxLength": 500 },
+        "url": { "type": "string", "maxLength": 2048 },
+        "date": { "description": "원 출처 발행일. 모르면 빈 문자열(화면에는 '미상').", "type": "string", "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$" },
+        "search_query": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "datetime": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+    }
+  }
+}

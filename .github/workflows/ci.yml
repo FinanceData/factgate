@@ -41,3 +41,41 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+
+  external:
+    name: External (Next.js)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: external
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+          cache: npm
+          cache-dependency-path: external/package-lock.json
+      - run: npm ci
+      - name: 계약·모의 응답·인포그래픽 사본이 원본과 같은지 확인
+        run: npm run sync:check
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  interop:
+    name: 연동 (Python → TS → Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+          cache: npm
+          cache-dependency-path: external/package-lock.json
+      - run: pip install -e internal
+      - run: npm ci
+        working-directory: external
+      - run: bash scripts/interop.sh

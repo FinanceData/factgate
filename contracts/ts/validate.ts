@@ -1,11 +1,12 @@
 /** 스키마 검증 + 무결성 점검. 오류 문구는 파이썬 구현과 같은 기준으로 만든다. */
-import Ajv2020, { type ErrorObject } from "ajv/dist/2020.js";
+// 이름 있는 내보내기를 쓴다: 기본 내보내기는 Node ESM과 번들러(Next.js)에서 모양이 달라진다
+import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
 import outboundSchema from "../schemas/outbound-bundle.v1.schema.json" with { type: "json" };
 import factpackSchema from "../schemas/factpack-bundle.v1.schema.json" with { type: "json" };
 import { type Json, sha256Hex } from "./canonical.ts";
 import type { FactPackBundle, OutboundBundle } from "./types.ts";
 
-const ajv = new Ajv2020.default({ allErrors: true, strict: true });
+const ajv = new Ajv2020({ allErrors: true, strict: true });
 const checkOutbound = ajv.compile<OutboundBundle>(outboundSchema);
 const checkFactpack = ajv.compile<FactPackBundle>(factpackSchema);
 

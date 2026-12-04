@@ -2,12 +2,14 @@
 
 **망분리 환경용 외부 지식 반입 파이프라인.** 실제 문서는 망 안에 두고, 로컬 LLM이 만든 *합성 주장*만 밖으로 보내 외부에서 검증받은 뒤, 그 검증에 쓰인 *근거(팩트 팩)*만 다시 들여와 실제 문서를 점검합니다.
 
-> 현재 단계: **M1 완료**. 데이터 계약(파이썬·TS) 위에 내부 도구의 문서 수집(HWP·HWPX·DOCX·PDF·XLSX), SQLite 저장소, 해시 체인 감사 로그, 역할별 승인, 로컬 LLM 연결을 만들었습니다. 다음은 M2(외부 도구, Next.js)입니다. 요구사항 전체는 [`docs/PRD.md`](docs/PRD.md)에 있습니다.
+> 현재 단계: **M2 완료** (Vercel 배포 전). 내부 도구(파이썬: 문서 수집, SQLite, 감사 로그, 역할별 승인, 로컬 LLM)와 외부 도구(Next.js: 묶음 검증, 근거 수집, 팩트 팩 생성, 모의 모드, Basic 인증)를 만들고, 둘이 계약 파일로 이어지는 것을 CI 연동 테스트로 확인합니다. 요구사항 전체는 [`docs/PRD.md`](docs/PRD.md)에 있습니다.
 
 ```bash
 pip install -e "internal[dev]"
 factgate-internal demo          # 샘플 6건을 반출 → 모의 수집 → 반입 → 대조까지 한 번에
 streamlit run internal/app.py   # 4단계 승인 화면
+(cd external && npm install && npm run dev)   # 망 밖 도구 (키 없으면 모의 모드)
+bash scripts/interop.sh         # 파이썬 반출 → TS 수집 → 파이썬 반입·대조 연동 테스트
 ```
 
 <p align="center">
@@ -146,7 +148,7 @@ factgate/
 │   └── assets/architecture.svg # 이 README의 구성도
 ├── contracts/                  # 두 도구가 공유하는 JSON Schema + 예시 + 정규화 해시 (Python·TS)
 ├── internal/                   # FactGate Internal — 망 안, Python (프로토타입 이식 완료)
-└── external/                   # FactGate External — 망 밖, Next.js → Vercel (M2 예정)
+└── external/                   # FactGate External — 망 밖, Next.js → Vercel
 ```
 
 각 폴더의 README: [contracts](contracts/README.md) · [internal](internal/README.md) · [external](external/README.md)

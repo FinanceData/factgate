@@ -138,20 +138,44 @@ def auto_tags(text: str) -> list[str]:
     return [t for t, kws in TAG_RULES.items() if any(k in text for k in kws)] or ["미분류"]
 
 
+# 계약 스키마 상한. 외부 응답 크기는 우리가 정할 수 없으므로 잘라서 맞춘다 (external/lib/factpack.ts와 같은 규칙)
+LIMITS = {"claim_text": 500, "answer": 20000, "items": 50, "content": 20000, "url": 2048, "title": 500, "query": 500}
+_DATE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:$|[T ])")
+
+
+def _s(v: Any, n: int) -> str:
+    return ("" if v is None else str(v))[:n]
+
+
+def normalize_date(v: Any) -> str:
+    """YYYY-MM-DD만 남긴다. 일시면 날짜 부분만, 그 밖의 값은 빈 문자열(화면에는 "미상")."""
+    m = _DATE.match(v.strip()) if isinstance(v, str) else None
+    return m.group(1) if m else ""
+
+
 def build_factpack(claim_id: str, claim_text: str, data: dict,
                    ttl_days: int = 90, today: date | None = None) -> FactPack:
     today = today or date.today()
-    chunks = _reference_chunks(data)
-    evidence = [Evidence(int(c.get("num") or i + 1), str(c.get("content") or ""),
-                         str(c.get("sourceUrl") or ""), str(c.get("sourceTitle") or ""))
-                for i, c in enumerate(chunks) if c.get("content")]
-    sources = [Source(str(r.get("title") or ""), str(r.get("url") or ""), str(r.get("date") or ""),
-                      str(r.get("searchQuery") or "")) for r in data.get("references", []) or []]
-    answer = str(data.get("answer") or "")
+    data = data if isinstance(data, dict) else {}
+    evidence = []
+    for i, c in enumerate(_reference_chunks(data)):
+        content = _s(c.get("content"), LIMITS["content"])
+        if not content:
+            continue
+        try:
+            num = int(c.get("num"))
+        except (TypeError, ValueError):
+            num = 0
+        evidence.append(Evidence(num if num >= 1 else i + 1, content,
+                                 _s(c.get("sourceUrl"), LIMITS["url"]), _s(c.get("sourceTitle"), LIMITS["title"])))
+    refs = [r for r in (data.get("references") or []) if isinstance(r, dict)][:LIMITS["items"]]
+    sources = [Source(_s(r.get("title"), LIMITS["title"]), _s(r.get("url"), LIMITS["url"]),
+                      normalize_date(r.get("date")), _s(r.get("searchQuery"), LIMITS["query"])) for r in refs]
+    answer = _s(data.get("answer"), LIMITS["answer"])
     raw = json.dumps(data, ensure_ascii=False, sort_keys=True).encode()
     return FactPack(
-        pack_id=new_id("p"), claim_id=claim_id, claim_text=claim_text, answer=answer,
-        evidence=evidence, sources=sources,
+        pack_id=new_id("p"), claim_id=claim_id, claim_text=claim_text[:LIMITS["claim_text"]], answer=answer,
+        evidence=evidence[:LIMITS["items"]], sources=sources,
         tags=auto_tags(claim_text + " " + answer),
         collected_at=today.isoformat(), expires_at=(today + timedelta(days=ttl_days)).isoformat(),
         raw_response_sha256=hashlib.sha256(raw).hexdigest(),

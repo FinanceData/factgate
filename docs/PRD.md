@@ -314,6 +314,7 @@ factgate-internal demo                                      # 샘플 6건, 모�
 | --- | --- | --- | --- |
 | `GET /api/health` | — | `{ "collector": "liner" \| "mock", "version": "…" }` | 키 존재 여부만 알림 |
 | `POST /api/collect` | `{ "claim_id", "text", "lang", "mode" }` | `{ "pack": FactPack, "raw_sha256", "raw": object }` 또는 `{ "error": { "code", "message", "retryable" } }` | 주장 1건 = 함수 1회. `maxDuration` 설정 대상 |
+| `POST /api/validate` | 반출 묶음 | `{ ok, errors[], claim_count }` (거부 시 422) | EX-1 서버 쪽 검증. 브라우저도 같은 코드로 먼저 검증 |
 | `POST /api/finalize` | `{ "source_bundle": { "bundle_id", "sha256" }, "packs": FactPack[] }` | 팩트 팩 묶음 v1 | 정규화 해시 계산, P1에서 서명 |
 
 ### 5.4 수집기 어댑터
@@ -356,7 +357,7 @@ export function toFactPack(claim: OutboundClaim, raw: RawResponse, collector: st
 | `FACTGATE_PACK_TTL_DAYS` | 아니오 | 유효기간, 기본 90 |
 | `FACTGATE_SIGNING_KEY` | P1 | Ed25519 개인키 |
 
-Vercel 프로젝트 설정: Root Directory `external`, Framework Next.js, Node 20 이상. 빌드 시 `docs/architecture.html`을 `external/public/architecture.html`로 복사한다(`prebuild` 스크립트). Root Directory 밖 파일을 읽으려면 Vercel 설정의 "Include files outside the root directory"를 켜야 한다.
+Vercel 프로젝트 설정: Root Directory `external`, Framework Next.js(16), Node 22 이상. 빌드에 필요한 저장소 원본(계약 TS·스키마, 모의 응답, `docs/architecture.html`)은 `external/scripts/sync.mjs`가 `external/` 안으로 복사해 커밋해 두고, CI가 `npm run sync:check`로 원본과 같은지 확인한다. 그래서 Root Directory 밖 파일을 읽지 않는다.
 
 ### 5.6 화면
 
@@ -468,11 +469,12 @@ factgate/
 │   ├── pyproject.toml
 │   └── docker-compose.yml
 └── external/                  # FactGate External (망 밖, Next.js → Vercel)
-    ├── app/                   # page.tsx(마법사), architecture/, api/collect, api/finalize, api/health
-    ├── lib/collectors/        # liner.ts, mock.ts, types.ts
-    ├── lib/factpack.ts
-    ├── fixtures/mock_liner_responses.json
-    ├── middleware.ts          # Basic 인증
+    ├── app/                   # page.tsx·wizard.tsx(마법사), api/{health,validate,collect,finalize}
+    ├── lib/                   # api.ts, factpack.ts, runner.ts, auth.ts, config.ts
+    ├── lib/collectors/        # liner.ts, mock.ts, types.ts, mock-responses.json(사본)
+    ├── lib/contracts/         # contracts/ts·schemas 사본 (scripts/sync.mjs)
+    ├── public/architecture.html  # docs/architecture.html 사본, /architecture로 제공
+    ├── proxy.ts               # Basic 인증 (Next.js 16에서 middleware.ts가 proxy.ts로 바뀜)
     └── package.json
 ```
 
@@ -524,7 +526,7 @@ MVP 측정 지표
 | --- | --- | --- | --- |
 | 1 | M0 골격과 계약 ✅ | 모노레포, `/contracts` 스키마·예시·정규화 해시(파이썬·TS), CI | 계약 테스트 통과 |
 | 2~3 | M1 내부 도구: 반출 측 ✅ | IN-1~IN-5, IN-9, IN-10. 프로토타입 이식, SQLite, 감사 로그, 로컬 LLM 연결, 화면 ①② | 샘플 6건으로 반출 묶음 생성, 금지 필드 0 |
-| 4 | M2 외부 도구 | EX-1~EX-8. Next.js 앱, 라이너·모의 수집기, Vercel 미리보기 배포 | 키 없이 모의 모드 완주, 실제 키로 T1 수집 |
+| 4 | M2 외부 도구 ✅ (실제 키 수집·Vercel 배포 남음) | EX-1~EX-8. Next.js 앱, 라이너·모의 수집기, Vercel 미리보기 배포 | 키 없이 모의 모드 완주, 실제 키로 T1 수집 |
 | 5 | M3 내부 도구: 반입·적용 | IN-6~IN-8. 반입 게이트, 대조 판정, Chroma 적재, 화면 ③④ | 데모 종단 테스트 6/6 |
 | 6 | M4 통합과 측정 | 수동 망연계 한 사이클, 재식별 레드팀 측정, 문서 정리 | §9 지표 측정값 기록 |
 | 이후 | P1 | IN-11~IN-14, EX-9~EX-11 | — |
