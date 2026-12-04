@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+
+jobs:
+  internal:
+    name: Internal (Python) + 계약 기준값
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e "internal[dev]"
+      - name: 테스트
+        run: pytest -q internal
+      - name: 계약 예시가 최신인지 확인
+        run: |
+          python contracts/tools/make_examples.py
+          git diff --exit-code contracts/examples
+
+  contracts:
+    name: Contracts (TypeScript)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+          cache: npm
+          cache-dependency-path: contracts/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test

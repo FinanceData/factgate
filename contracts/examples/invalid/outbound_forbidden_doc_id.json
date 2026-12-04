@@ -1,0 +1,33 @@
+{
+  "format": "factgate-outbound/v1",
+  "bundle_id": "ob-7f3a91c2",
+  "created_at": "2026-12-04T01:00:00Z",
+  "options": {
+    "pack_ttl_days": 90
+  },
+  "claims": [
+    {
+      "claim_id": "c-4e1b9a07",
+      "text": "2026년 11월 한국은행 금융통화위원회는 기준금리를 연 3.00%로 동결했다.",
+      "lang": "ko",
+      "mode": "general",
+      "doc_id": "R01_리스크관리위원회_보고"
+    },
+    {
+      "claim_id": "c-a90d33f1",
+      "text": "예금자보호 한도는 1인당 5천만원이다.",
+      "lang": "ko",
+      "mode": "general"
+    },
+    {
+      "claim_id": "c-5b7e0c42",
+      "text": "보험사의 지급여력비율(K-ICS) 권고 기준은 150%이다.",
+      "lang": "ko",
+      "mode": "general"
+    }
+  ],
+  "manifest": {
+    "claim_count": 3,
+    "sha256": "6147489a1df3d7dfbc088fd767bc8b0e814e792ed69453ae50ac181b5e7a599f"
+  }
+}
