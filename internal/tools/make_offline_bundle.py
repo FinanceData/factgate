@@ -37,7 +37,7 @@ PLATFORMS = {
     "linux": ("x86_64-unknown-linux-gnu", "tar.gz", "linux-x86_64-gnu",
               ["manylinux_2_28_x86_64", "manylinux_2_17_x86_64", "manylinux2014_x86_64", "manylinux1_x86_64"],
               "x86_64-manylinux_2_28"),
-    "macos-arm64": ("aarch64-apple-darwin", "tar.gz", "macos-aarch64-none",
+    "macos-arm64": ("aarch64-apple-darwin", "tar.gz", "macos-x86_64-none",
                     [f"macosx_{v}_0_arm64" for v in (14, 13, 12, 11)], "aarch64-apple-darwin"),
     "macos-x64": ("x86_64-apple-darwin", "tar.gz", "macos-x86_64-none",
                   [f"macosx_{v}_{m}_x86_64" for v, m in ((13, 0), (12, 0), (11, 0), (10, 15), (10, 13), (10, 9))],
@@ -87,14 +87,17 @@ def fetch_uv(triple: str, fmt: str, dest: Path) -> None:
                         out.chmod(0o755)
 
 
-def fetch_python(key_suffix: str, minor: str, dest: Path) -> str:
-    """uv가 고르는 것과 같은 파이썬 설치본을 미러 구조({태그}/{파일명})로 둔다. 받은 버전을 돌려준다."""
+def fetch_python(key_suffix: str, minor: str, dest: Path, arch_from: str = "", arch_to: str = "") -> str:
+    """uv가 고르는 것과 같은 파이썬 설치본을 미러 구조({태그}/{파일명})로 둔다. 받은 버전을 돌려준다.
+
+    `uv python list --all-platforms`는 지금 머신과 같은 아키텍처만 보여주므로, 다른 아키텍처(맥 arm64)는
+    같은 릴리스의 파일 이름에서 아키텍처 부분만 바꿔 받는다(arch_from → arch_to)."""
     out = run(["uv", "python", "list", minor, "--all-platforms", "--show-urls"])
     for line in out.splitlines():
         parts = line.split()
         if len(parts) == 2 and parts[0].startswith("cpython-") and parts[0].endswith(key_suffix) \
                 and "+freethreaded" not in parts[0] and parts[1].startswith("http"):
-            url = parts[1]
+            url = parts[1].replace(arch_from, arch_to) if arch_from else parts[1]
             tag, filename = url.split("/")[-2], urllib.parse.unquote(url.split("/")[-1])
             # 같은 파일이 GitHub 릴리스에도 있다. 한쪽이 프록시에서 막혀 있으면 다른 쪽으로 받는다
             github = f"https://github.com/astral-sh/python-build-standalone/releases/download/{tag}/{url.split('/')[-1]}"
@@ -209,7 +212,8 @@ def main(argv=None) -> int:
     root.mkdir(parents=True)
 
     fetch_uv(triple, fmt, root / "uv")
-    py_version = fetch_python(py_key, args.python, root / "python")
+    arch = ("x86_64-apple-darwin", "aarch64-apple-darwin") if args.platform == "macos-arm64" else ("", "")
+    py_version = fetch_python(py_key, args.python, root / "python", *arch)
     build_wheelhouse(py_platform, pip_tags, args.python, root / "wheelhouse")
     n = len(list((root / "wheelhouse").glob("*.whl")))
 
