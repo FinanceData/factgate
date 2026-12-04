@@ -145,6 +145,15 @@ DEFAULT_ALLOWED_DOMAINS = [
 REQUIRED_KEYS = {"pack_id", "claim_id", "evidence", "sources", "collected_at", "expires_at"}
 
 
+def _is_search_redirect(url: str) -> bool:
+    """google.com/goto?url=… 처럼 실제 출처를 감춘 검색 리다이렉트 링크(외부 도구 redirects.py와 같은 기준)."""
+    p = urlparse(url)
+    host = (p.hostname or "").lower()
+    if host == "vertexaisearch.cloud.google.com" and p.path.startswith("/grounding-api-redirect/"):
+        return True
+    return (host == "google.com" or host.startswith(("www.google.", "google."))) and p.path in ("/goto", "/url")
+
+
 def _domain_ok(url: str, allowed: list[str]) -> bool:
     host = urlparse(url).hostname or ""
     return any(host == d or host.endswith("." + d) for d in allowed)
@@ -187,7 +196,11 @@ def inbound_check(pack: dict, known_claim_ids: set[str], allowed_domains: list[s
     if not pack["evidence"]:
         warns.append("근거 지문 없음")
     urls = [s.get("url", "") for s in pack["sources"]] + [e.get("source_url", "") for e in pack["evidence"]]
-    off = sorted({urlparse(u).hostname for u in urls if u and not _domain_ok(u, allowed)})
+    redirects = [u for u in urls if u and _is_search_redirect(u)]
+    if redirects:
+        # 외부 도구가 실제 주소로 풀지 못한 검색 리다이렉트 링크: 진짜 출처 도메인을 알 수 없다
+        warns.append(f"실제 주소를 모르는 검색 리다이렉트 출처 {len(redirects)}개")
+    off = sorted({urlparse(u).hostname for u in urls if u and not _domain_ok(u, allowed) and u not in redirects})
     if off:
         warns.append(f"허용 목록 밖 출처 {len(off)}곳: {', '.join(off[:4])}")
     if any(not s.get("date") for s in pack["sources"]):

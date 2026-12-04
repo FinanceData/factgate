@@ -291,3 +291,74 @@ def test_no_logging_or_disk_writes_outside_cli():
                 if name == "open" and len(node.args) > 1 and isinstance(node.args[1], ast.Constant) and "r" not in str(node.args[1].value):
                     hits.append(f"{f.name}:{node.lineno} open(w)")
     assert not hits, hits
+
+
+# ---------------- 출처 리다이렉트 링크 풀기 ----------------
+
+GOTO = "https://www.google.com/goto?url=CAESZwHEIkXX&gsessionid=abc"
+
+
+class RedirectSession:
+    """GET 한 번에 302 + Location 을 돌려주는 가짜. 실제 네트워크를 쓰지 않는다."""
+
+    def __init__(self, table):
+        self.table, self.calls = table, []
+
+    def get(self, url, allow_redirects, timeout, headers):
+        assert allow_redirects is False      # 실제 사이트로는 따라가지 않는다
+        self.calls.append(url)
+        loc = self.table.get(url)
+        if isinstance(loc, Exception):
+            raise loc
+
+        class R:
+            status_code = 302 if loc else 200
+            headers = {"Location": loc} if loc else {}
+            def close(self): pass
+        return R()
+
+
+def test_redirect_link_detection():
+    from factgate_external.redirects import is_redirect_link
+    assert is_redirect_link(GOTO)
+    assert is_redirect_link("https://www.google.co.kr/url?q=x")
+    assert is_redirect_link("https://vertexaisearch.cloud.google.com/grounding-api-redirect/AbC")
+    assert not is_redirect_link("https://www.google.com/search?q=x")
+    assert not is_redirect_link("https://www.law.go.kr/법령/금융소비자보호법")
+    assert not is_redirect_link("https://notgoogle.com/goto?url=x")
+
+
+def test_resolver_rewrites_pack_and_caches():
+    from factgate_external.redirects import LinkResolver
+    s = RedirectSession({GOTO: "https://www.law.go.kr/lsInfoP.do?lsiSeq=1",
+                     "https://www.google.com/goto?url=BAD": requests.ConnectionError("x")})
+    res = LinkResolver(session=s)
+    pack = build_factpack("c-00000001", "주장", {
+        "answer": "a",
+        "references": [{"title": "법령", "url": GOTO, "date": "2026-10-02", "searchQuery": "q"},
+                       {"title": "실패", "url": "https://www.google.com/goto?url=BAD", "date": "", "searchQuery": "q"},
+                       {"title": "그대로", "url": "https://fsc.go.kr/a", "date": "", "searchQuery": "q"}],
+        "chunks": [{"num": 1, "content": "근거", "sourceUrl": GOTO, "sourceTitle": "법령"}]}, "0" * 64)
+    assert res.apply(pack) == 2
+    assert [x["url"] for x in pack["sources"]] == ["https://www.law.go.kr/lsInfoP.do?lsiSeq=1",
+                                                  "https://www.google.com/goto?url=BAD", "https://fsc.go.kr/a"]
+    assert pack["evidence"][0]["source_url"] == "https://www.law.go.kr/lsInfoP.do?lsiSeq=1"
+    assert s.calls.count(GOTO) == 1          # 같은 링크는 한 번만 묻는다
+    assert "https://fsc.go.kr/a" not in s.calls
+
+
+def test_runner_resolves_links_and_keeps_raw(monkeypatch):
+    from factgate_external.redirects import LinkResolver
+
+    class LinkCollector(ScriptedCollector):
+        def ask(self, text, lang, mode):
+            data = {"answer": text, "references": [{"title": "t", "url": GOTO, "date": "", "searchQuery": ""}]}
+            return collectors.RawResponse(data, json.dumps(data))
+
+    res = LinkResolver(session=RedirectSession({GOTO: "https://www.fss.or.kr/x"}))
+    st = run_collect(claims(2), LinkCollector({}), resolver=res, sleep=lambda s: None)
+    assert all(s.status == "done" and s.pack["sources"][0]["url"] == "https://www.fss.or.kr/x" for s in st)
+    assert st[0].raw["references"][0]["url"] == GOTO   # 응답 원본은 바꾸지 않는다
+    # 풀기 중 예상 못 한 오류가 나도 주장은 실패하지 않는다
+    monkeypatch.setattr(LinkResolver, "apply", lambda self, pack: 1 / 0)
+    assert {s.status for s in run_collect(claims(2), LinkCollector({}), resolver=res, sleep=lambda s: None)} == {"done"}

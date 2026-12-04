@@ -62,3 +62,15 @@ def test_factpack_normalizes_dates_and_limits():
     assert len(p["evidence"][1]["content"]) == 20000 and len(p["answer"]) == 20000 and len(p["claim_text"]) == 500
     assert p["expires_at"] == "2027-03-04"
     assert normalize_date("2026-01-02 10:00") == "2026-01-02" and normalize_date("20260102") == ""
+
+
+def test_inbound_gate_names_unresolved_search_redirects():
+    pack = {"pack_id": "p-00000001", "claim_id": "c-00000001", "answer": "a",
+            "evidence": [{"num": 1, "content": "x", "source_url": "https://www.law.go.kr/a"}],
+            "sources": [{"title": "t", "url": "https://www.google.com/goto?url=CAES", "date": "2026-01-01",
+                         "search_query": ""}],
+            "collected_at": "2026-12-04", "expires_at": "2027-03-04"}
+    r = inbound_check(pack, {"c-00000001"})
+    assert r["status"] == "warn"
+    assert any("검색 리다이렉트" in w for w in r["warns"])
+    assert not any("허용 목록 밖" in w for w in r["warns"])   # google.com을 출처 도메인으로 세지 않는다

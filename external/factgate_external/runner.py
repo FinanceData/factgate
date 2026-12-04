@@ -15,6 +15,7 @@ from typing import Any, Callable
 from .collectors import CollectError, Collector
 from .contracts import sha256_text
 from .factpack import build_factpack
+from .redirects import LinkResolver
 
 
 @dataclass
@@ -27,8 +28,13 @@ class ClaimState:
     error: dict | None = field(default=None)
 
 
-def collect_one(collector: Collector, claim: dict, ttl_days: int) -> tuple[dict, Any]:
-    """주장 1건 = 외부 호출 1회 → (팩, 응답 원본). 실패는 CollectError."""
+def collect_one(collector: Collector, claim: dict, ttl_days: int,
+                resolver: LinkResolver | None = None) -> tuple[dict, Any]:
+    """주장 1건 = 외부 호출 1회 → (팩, 응답 원본). 실패는 CollectError.
+
+    resolver가 있으면 출처의 검색 리다이렉트 링크(google.com/goto …)를 실제 주소로 바꾼다.
+    응답 원본(raw)과 raw_response_sha256은 바꾸기 전 그대로 남는다.
+    """
     try:
         raw = collector.ask(claim["text"], claim.get("lang", "ko"), claim.get("mode", "general"))
     except CollectError:
@@ -36,6 +42,11 @@ def collect_one(collector: Collector, claim: dict, ttl_days: int) -> tuple[dict,
     except Exception:  # 어댑터의 예상 못 한 오류도 주장 텍스트 없이 돌려준다
         raise CollectError("internal", "처리 중 오류", True) from None
     pack = build_factpack(claim["claim_id"], claim["text"], raw.data, sha256_text(raw.text), ttl_days=ttl_days)
+    if resolver is not None:
+        try:
+            resolver.apply(pack)
+        except Exception:  # 주소 풀기는 덤이다: 실패해도 팩은 그대로 쓴다(반입 게이트가 경고)
+            pass
     return pack, raw.data
 
 
@@ -44,8 +55,13 @@ def run_collect(claims: list[dict], collector: Collector, ttl_days: int = 90, *,
                 on_update: Callable[[ClaimState], None] | None = None,
                 cancel: threading.Event | None = None,
                 sleep: Callable[[float], None] | None = None,
-                skip: dict[str, ClaimState] | None = None) -> list[ClaimState]:
-    """skip: 이미 끝난 주장(claim_id → done 상태)은 다시 부르지 않는다(같은 화면에서 이어 하기)."""
+                skip: dict[str, ClaimState] | None = None,
+                resolver: LinkResolver | None | str = "auto") -> list[ClaimState]:
+    """skip: 이미 끝난 주장(claim_id → done 상태)은 다시 부르지 않는다(같은 화면에서 이어 하기).
+
+    resolver: 출처 리다이렉트 링크를 풀 LinkResolver. "auto"면 하나 만들어 이번 수집 동안 함께 쓰고, None이면 풀지 않는다.
+    """
+    resolver = LinkResolver() if resolver == "auto" else resolver
     cancel = cancel or threading.Event()
     sleep = sleep or (lambda s: cancel.wait(s))
     lock = threading.Lock()
@@ -70,7 +86,7 @@ def run_collect(claims: list[dict], collector: Collector, ttl_days: int = 90, *,
             st.status = "retrying" if st.attempts > 1 else "running"
             emit(st)
             try:
-                st.pack, st.raw = collect_one(collector, claim, ttl_days)
+                st.pack, st.raw = collect_one(collector, claim, ttl_days, resolver)
                 st.status, st.error = "done", None
                 emit(st)
                 return
