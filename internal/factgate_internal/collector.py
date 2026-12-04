@@ -1,11 +1,8 @@
-"""3단계(망 밖): 반출 주장을 외부 리서치 API로 검증하고 팩트 팩을 만든다.
+"""데모·테스트용 모의 수집: 반출 묶음 → 모의 응답 → 팩트 팩 묶음.
 
-이 모듈은 망 안 화면의 데모(③ 외부 수집)와 종단 테스트에서 망 밖 단계를 흉내 내는 참조 구현이다.
-운영에서는 망 밖 인터넷 PC의 FactGate External(external/, factgate-external)이 같은 규칙으로 수집한다.
-
-- LinerCollector: 라이너 Search Agent API (POST /api/v1/agents/search, stream:false)
-- MockCollector: API 키 없이 데모용 모의 응답을 돌려준다 (data/mock_liner_responses.json)
-어댑터 구조라 다른 리서치 API로 바꿔 끼울 수 있다.
+망 안 도구는 외부 API를 부르지 않는다. 이 모듈은 `factgate-internal demo`와 종단 테스트에서
+망 밖 단계를 흉내 낼 때만 쓴다. 운영 수집은 망 밖 인터넷 PC의 FactGate External(factgate-external)이
+같은 계약·규칙으로 한다.
 """
 from __future__ import annotations
 
@@ -13,56 +10,17 @@ import hashlib
 import json
 import os
 import re
-import time
 from datetime import date, timedelta
 from typing import Any, Iterable, Protocol
 
-import requests
-
 from .contracts import build_factpack_bundle, ensure_valid, outbound_bundle_errors
 from .models import Evidence, FactPack, Source, new_id
-
-LINER_URL = "https://platform.liner.com/api/v1/agents/search"
-
 
 class Collector(Protocol):
     name: str
     api: str
 
     def ask(self, text: str, lang: str = "ko", mode: str = "general") -> dict[str, Any]: ...
-
-
-class LinerCollector:
-    name = "liner"
-    api = "agents/search"
-
-    def __init__(self, api_key: str | None = None, timeout: int = 330, max_retries: int = 2):
-        self.api_key = api_key or os.environ.get("LINER_API_KEY", "")
-        if not self.api_key:
-            raise RuntimeError("LINER_API_KEY가 없습니다")
-        self.timeout = timeout  # 문서상 업스트림 1회 시도 상한 300초보다 길게
-        self.max_retries = max_retries
-
-    def ask(self, text: str, lang: str = "ko", mode: str = "general") -> dict[str, Any]:
-        prompt = (f"다음 주장이 사실인지 공개 자료로 확인하고, 틀렸다면 올바른 사실과 근거를 제시하라: {text}")
-        body = {"messages": [{"role": "user", "content": prompt}], "lang": lang, "mode": mode,
-                "stream": False, "request_id": new_id("req")}
-        for attempt in range(self.max_retries + 1):
-            r = requests.post(LINER_URL, json=body, timeout=self.timeout,
-                              headers={"x-api-key": self.api_key, "Content-Type": "application/json"})
-            if r.status_code in (429, 500) or (r.status_code == 502 and r.json().get("retryable")):
-                time.sleep(int(r.headers.get("Retry-After", 2 ** attempt * 3)))
-                continue
-            r.raise_for_status()
-            data = r.json()
-            err = _find_error(data)
-            if err and err.get("retryable") and attempt < self.max_retries:
-                time.sleep(2 ** attempt * 3)
-                continue
-            if err:
-                raise RuntimeError(f"라이너 오류 {err.get('code')}: {err.get('message')}")
-            return data
-        raise RuntimeError("재시도 한도 초과")
 
 
 class MockCollector:

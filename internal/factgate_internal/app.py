@@ -11,7 +11,6 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from factgate_internal.collector import MockCollector, collect
 from factgate_internal.config import PACKAGE_ROOT, Settings
 from factgate_internal.contracts import ContractError
 from factgate_internal.llm import LLMConfigError
@@ -99,7 +98,7 @@ with st.sidebar:
 is_security = user.role == "security"
 st.title("FactGate Internal")
 st.caption("실제 문서는 망 안에 두고, 합성 주장만 내보내고, 검사를 통과한 근거만 들여온다")
-t1, t2, t3, t4, t5 = st.tabs(["① 문서·주장", "② 합성·반출 승인", "③ 외부 수집 (망 밖·참조)", "④ 반입·적용", "감사 로그"])
+t1, t2, t3, t4 = st.tabs(["① 문서·주장", "② 합성·반출 승인", "③ 반입·적용", "감사 로그"])
 
 # ---------------- ① 문서·주장 ----------------
 with t1:
@@ -201,7 +200,8 @@ with t2:
     bundles = fg.store.all("SELECT * FROM bundles WHERE direction = 'out' ORDER BY created_at DESC")
     if bundles:
         st.subheader("반출 묶음")
-        st.caption("원문·문서 ID·미끼 여부·대응표는 들어 있지 않습니다. 반출 권장 시각에 맞춰 망연계로 보내세요.")
+        st.caption("원문·문서 ID·미끼 여부·대응표는 들어 있지 않습니다. 반출 권장 시각에 맞춰 망연계로 보내고, "
+                   "망 밖 인터넷 PC의 FactGate External(factgate-external)로 근거를 모은 뒤 받은 fp-….json을 ③ 반입·적용에 올리세요.")
         for bnd in bundles:
             p = Path(bnd["file_path"])
             col1, col2 = st.columns([3, 1])
@@ -210,23 +210,9 @@ with t2:
             if p.exists():
                 col2.download_button("받기", p.read_bytes(), p.name, "application/json", key=f"dl-{bnd['bundle_id']}")
 
-# ---------------- ③ 외부 수집 (참조 구현) ----------------
+# ---------------- ③ 반입·적용 ----------------
 with t3:
-    st.info("이 단계는 실제로는 망 밖 인터넷 PC에서 FactGate External(factgate-external)로 합니다. 여기서는 데모용 파이썬 참조 구현을 씁니다.")
-    up = st.file_uploader("반출 묶음 (outbound bundle)", type=["json"], key="ob_up")
-    if up and st.button("모의 수집 실행"):
-        try:
-            ss.fp_bundle = collect(json.load(up), MockCollector(str(PACKAGE_ROOT / "data" / "mock_liner_responses.json")))
-        except ERRORS as e:
-            st.error(str(e))
-    if ss.get("fp_bundle"):
-        st.success(f"팩트 팩 {len(ss.fp_bundle['packs'])}개")
-        st.download_button("팩트 팩 묶음 받기", json.dumps(ss.fp_bundle, ensure_ascii=False, indent=2),
-                           f"{ss.fp_bundle['bundle_id']}.json", "application/json")
-
-# ---------------- ④ 반입·적용 ----------------
-with t4:
-    st.markdown("팩트 팩 묶음을 올리면 묶음 단위(스키마·해시·반출 기록 대조)와 팩 단위(지시문 주입·출처·만료) 점검을 합니다.")
+    st.markdown("망 밖 FactGate External이 만든 팩트 팩 묶음(fp-….json)을 올리면 묶음 단위(스키마·해시·반출 기록 대조)와 팩 단위(지시문 주입·출처·만료) 점검을 합니다.")
     up = st.file_uploader("팩트 팩 묶음", type=["json"], key="fp_up")
     if up and st.button("반입 점검"):
         try:
@@ -275,7 +261,7 @@ with t4:
         st.download_button("검토 보고서(report.md) 받기", fg.report(), "report.md", "text/markdown")
 
 # ---------------- 감사 로그 ----------------
-with t5:
+with t4:
     if st.button("감사 로그 검증"):
         problems = fg.verify_audit()
         if problems:

@@ -58,8 +58,7 @@ pytest -q internal
 | --- | --- | --- |
 | ① 문서·주장 | 문서 업로드, 주장 추출, 외부 검증 가능/내부 고유 분류 수정, 민감어 사전 편집 | 작성자 |
 | ② 합성·반출 승인 | 합성 옵션(미끼 비율, 수치 범위화·교란, 질의 분해), 원문↔합성 비교, 점검 결과, 승인 → 반출 묶음 | 승인은 보안 담당자만 |
-| ③ 외부 수집 | 망 밖 단계의 모의 실행 (실제로는 FactGate External) | — |
-| ④ 반입·적용 | 팩트 팩 묶음 점검, 승인 → 대조 판정, 보고서 받기 | 승인은 보안 담당자만 |
+| ③ 반입·적용 | 망 밖 FactGate External이 만든 팩트 팩 묶음 점검, 승인 → 대조 판정, 보고서 받기 | 승인은 보안 담당자만 |
 | 감사 로그 | 해시 체인 검증, 기록 조회 | 모두 |
 
 ## CLI
@@ -77,7 +76,6 @@ synthesize [--decoy-ratio 0.5] [--rangeize] [--perturb] [--decompose] [--seed N]
 review [--run RUN_ID]                            # 원문 ↔ 합성 ↔ 점검 결과
 approve --gate out|in --ids all|c-…,c-… --approver lee --password-stdin [--ack-warn] [--note …]
 export --approval ap-…                           # outbox/에 묶음 파일, 반출 권장 시각(send_after)과 함께
-collect --bundle ob-….json --out DIR [--mock]    # [망 밖 참조 구현] 운영은 factgate-external(external/). 저장소를 쓰지 않음
 receive fp-….json                                # 반입 게이트
 apply --approval ap-… [--report report.md]
 audit verify | audit show [--limit N]
@@ -150,7 +148,7 @@ factgate_internal/
   extract.py     블록별 주장 추출·분류 (LLM 실패 시 규칙)
   synthesize.py  일반화 사다리 L1~L4, 범위화·교란, 미끼 혼합
   gates.py       반출 게이트(+묶음 점검) · 반출 기록 · 반입 게이트(묶음 + 팩)
-  collector.py   [망 밖 참조 구현] LinerCollector / MockCollector
+  collector.py   데모·테스트용 모의 수집 (외부 API 호출 없음, 운영 수집은 factgate-external)
   apply.py       대응표로 원문 재연결, 대조 판정, 보고서
   workflow.py    위 모듈을 묶은 업무 단계 (화면·CLI가 같이 씀)
   cli.py         factgate-internal

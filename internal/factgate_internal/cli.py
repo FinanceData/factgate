@@ -9,7 +9,7 @@
     factgate-internal review                                   ② 점검 결과 보기
     factgate-internal approve --gate out --ids all --approver kim [--ack-warn]   ③ 반출 승인
     factgate-internal export --approval ap-xxxx                ③ 반출 묶음 만들기 (outbox/)
-    factgate-internal collect --bundle outbox/ob-x.json --out . [--mock]   ④ [망 밖 참조 구현]
+    (④ 근거 수집은 망 밖 인터넷 PC에서 factgate-external로 한다)
     factgate-internal receive inbox/fp-x.json                  ⑤ 반입 게이트 점검
     factgate-internal approve --gate in --ids all --approver kim [--ack-warn]    ⑤ 반입 승인
     factgate-internal apply --approval ap-yyyy [--report report.md]   ⑥ 내부 적용
@@ -29,7 +29,7 @@ import os
 import sys
 from pathlib import Path
 
-from .collector import LinerCollector, MockCollector, collect
+from .collector import MockCollector, collect
 from .config import PACKAGE_ROOT, Settings
 from .contracts import ContractError
 from .llm import LLMConfigError
@@ -175,11 +175,6 @@ def main(argv=None) -> int:
     x = sub.add_parser("export", help="③ 반출 묶음 만들기")
     x.add_argument("--approval", required=True)
 
-    c = sub.add_parser("collect", help="④ [망 밖 참조 구현] 근거 수집")
-    c.add_argument("--bundle", required=True)
-    c.add_argument("--out", default=".")
-    c.add_argument("--mock", action="store_true")
-
     r = sub.add_parser("receive", help="⑤ 팩트 팩 묶음 반입 점검")
     r.add_argument("file")
     ay = sub.add_parser("apply", help="⑥ 내부 적용")
@@ -200,14 +195,6 @@ def main(argv=None) -> int:
             return run_ui(s.home, args.port, args.host, not args.no_browser)
         if args.cmd == "demo":
             run_demo(s.home if args.home else Path.home() / "factgate-demo", seed=args.seed)
-            return 0
-        if args.cmd == "collect":  # 망 밖 단계: 저장소를 열지 않는다
-            bundle = json.loads(Path(args.bundle).read_text(encoding="utf-8"))
-            col = MockCollector(str(MOCK_RESPONSES)) if args.mock else LinerCollector()
-            fp = collect(bundle, col)
-            out = Path(args.out) / f"{fp['bundle_id']}.json"
-            out.write_text(json.dumps(fp, ensure_ascii=False, indent=2), encoding="utf-8")
-            print(f"팩트 팩 {len(fp['packs'])}개 → {out}")
             return 0
         if args.cmd == "user":
             pw = _password(args, "새 비밀번호(8자 이상): ")
