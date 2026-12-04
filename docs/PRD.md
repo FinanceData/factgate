@@ -277,7 +277,7 @@ factgate-internal demo                                      # 샘플 6건, 모�
 
 ### 4.10 배포 (온프레미스)
 
-- **설치는 uv 명령 하나.** 인터넷(또는 사내 PyPI 미러)이 되면 `uv tool install "git+https://github.com/FinanceData/factgate#subdirectory=internal"`, 망 안 PC는 오프라인 설치 꾸러미를 쓴다. 실행은 `factgate-internal ui`.
+- **설치는 uv 명령 하나.** 인터넷(또는 사내 PyPI 미러)이 되면 `uv tool install "git+https://github.com/FinanceData/factgate.git#subdirectory=internal"`, 망 안 PC는 오프라인 설치 꾸러미를 쓴다. 실행은 `factgate-internal ui`.
 - **오프라인 설치 꾸러미** (`internal/tools/make_offline_bundle.py`, CI `offline-bundle.yml`): OS별 zip에 uv 실행 파일, 파이썬 설치본(python-build-standalone), factgate-internal과 의존성 휠을 담는다. 망 안에서는 `install.cmd`(`install.sh`) 하나로 `uv python install --mirror file://…` → `uv tool install --offline --no-index --find-links wheelhouse` 순서로 설치한다. 관리자 권한 불필요, 사용자 폴더에만 설치.
 - 패키지 안에 화면(`app.py`), 기본 설정, 샘플·모의 응답, 계약 스키마 사본을 넣어 저장소 없이 동작한다. 편집하는 설정(민감어 사전·허용 도메인)은 처음 실행할 때 작업 폴더(`~/factgate-home/config`)로 복사해 쓰므로 업데이트해도 남는다.
 - 화면은 기본으로 127.0.0.1에만 열고, Streamlit 사용 통계 전송을 끈다. 처음 실행하면 화면에서 첫 보안 담당자 계정을 만든다.
@@ -314,7 +314,7 @@ factgate-internal demo                                      # 샘플 6건, 모�
 ### 5.3 명령
 
 ```bash
-uv tool install "git+https://github.com/FinanceData/factgate#subdirectory=external"
+uv tool install "git+https://github.com/FinanceData/factgate.git#subdirectory=external"
 factgate-external ui [--port 8502] [--host 127.0.0.1] [--no-browser]   # 3단계 화면
 factgate-external validate ob-….json                                    # EX-1, EX-2
 factgate-external collect ob-….json --out fp.json [--mock] [--raw-zip raw.zip] [--concurrency N]

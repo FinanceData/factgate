@@ -11,7 +11,7 @@
 **인터넷이 되는 PC** (또는 사내 PyPI 미러가 있는 망)
 
 ```bash
-uv tool install "git+https://github.com/FinanceData/factgate#subdirectory=internal"
+uv tool install "git+https://github.com/FinanceData/factgate.git#subdirectory=internal"
 factgate-internal ui
 ```
 

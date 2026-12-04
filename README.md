@@ -5,10 +5,10 @@
 > 현재 단계: **M2 완료**. 내부 도구(문서 수집, SQLite, 감사 로그, 역할별 승인, 로컬 LLM)와 외부 도구(묶음 검증, 근거 수집, 팩트 팩 생성, 모의 모드)를 둘 다 파이썬으로 만들어 각각 `uv tool install` 한 줄로 설치하고, 둘이 계약 파일로 이어지는 것을 CI 연동 테스트로 확인합니다. 요구사항 전체는 [`docs/PRD.md`](docs/PRD.md)에 있습니다.
 
 ```bash
-uv tool install "git+https://github.com/FinanceData/factgate#subdirectory=internal"   # 망 안 도구 설치 (망 안 PC는 오프라인 꾸러미)
+uv tool install "git+https://github.com/FinanceData/factgate.git#subdirectory=internal"   # 망 안 도구 설치 (망 안 PC는 오프라인 꾸러미)
 factgate-internal ui            # 화면 열기 (처음이면 보안 담당자 계정부터)
 factgate-internal demo          # 샘플 6건을 반출 → 모의 수집 → 반입 → 대조까지 한 번에
-uv tool install "git+https://github.com/FinanceData/factgate#subdirectory=external"   # 망 밖 도구 설치 (인터넷 PC)
+uv tool install "git+https://github.com/FinanceData/factgate.git#subdirectory=external"   # 망 밖 도구 설치 (인터넷 PC)
 factgate-external ui            # 반출 묶음 올리기 → 근거 수집 → 팩트 팩 받기 (키 없으면 모의 모드)
 bash scripts/interop.sh         # 내부 반출 → 외부 수집 → 내부 반입·대조 연동 테스트
 ```

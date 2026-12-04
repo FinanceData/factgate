@@ -16,7 +16,7 @@
 [uv](https://docs.astral.sh/uv/)만 있으면 됩니다. 파이썬은 uv가 알아서 준비합니다.
 
 ```bash
-uv tool install "git+https://github.com/FinanceData/factgate#subdirectory=external"
+uv tool install "git+https://github.com/FinanceData/factgate.git#subdirectory=external"
 factgate-external ui
 ```
 
