@@ -20,6 +20,18 @@ uv tool install "git+https://github.com/FinanceData/factgate.git#subdirectory=ex
 factgate-external ui
 ```
 
+**저장소를 클론해서 설치해도 됩니다.** 저장소 맨 위에는 패키지가 없으므로 폴더(`./external`)를 지정합니다. 설치가 끝나면 클론 폴더를 지워도 프로그램은 그대로 동작합니다.
+
+```bash
+git clone https://github.com/FinanceData/factgate.git
+cd factgate
+uv tool install ./external
+factgate-external ui
+
+# 업데이트
+git pull && uv tool install --reinstall ./external
+```
+
 브라우저가 열리면 3단계로 진행합니다.
 
 1. **반출 묶음 올리기:** 계약 스키마와 내용 해시를 검증합니다.

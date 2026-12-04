@@ -15,6 +15,15 @@ uv tool install "git+https://github.com/FinanceData/factgate.git#subdirectory=in
 factgate-internal ui
 ```
 
+저장소를 클론했다면 폴더를 지정해 설치합니다. 설치가 끝나면 클론 폴더를 지워도 됩니다.
+
+```bash
+git clone https://github.com/FinanceData/factgate.git
+cd factgate
+uv tool install ./internal
+# 업데이트: git pull && uv tool install --reinstall ./internal
+```
+
 **망 안 PC (인터넷 없음)**: 오프라인 설치 꾸러미를 씁니다.
 
 1. 인터넷 되는 PC에서 꾸러미를 받습니다. GitHub Actions의 [오프라인 설치 꾸러미](../.github/workflows/offline-bundle.yml) 실행 결과(Artifacts)에서 내려받거나, 직접 만듭니다.

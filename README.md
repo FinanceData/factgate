@@ -13,6 +13,15 @@ factgate-external ui            # 반출 묶음 올리기 → 근거 수집 → 
 bash scripts/interop.sh         # 내부 반출 → 외부 수집 → 내부 반입·대조 연동 테스트
 ```
 
+저장소를 클론했다면 폴더를 지정해 설치해도 됩니다. 저장소 맨 위에는 패키지가 없어 `uv tool install .`은 동작하지 않습니다.
+
+```bash
+git clone https://github.com/FinanceData/factgate.git
+cd factgate
+uv tool install ./internal      # 망 안 도구
+uv tool install ./external      # 망 밖 도구 (인터넷 PC)
+```
+
 망 안 PC에는 인터넷이 없으므로 uv·파이썬·의존성을 담은 **오프라인 설치 꾸러미**(zip)를 들여보내 `install.cmd` 한 번으로 설치합니다. 자세한 방법은 [internal/README.md](internal/README.md#설치와-실행)에 있습니다.
 
 <p align="center">
