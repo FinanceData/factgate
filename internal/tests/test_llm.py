@@ -195,3 +195,31 @@ def test_model_roles_and_server_error(fg, users, monkeypatch):
     monkeypatch.setattr(m.requests, "post", lambda *a, **k: Bad())
     with pytest.raises(LLMError, match="does not support chat"):
         LocalLLM("http://localhost:11434/v1", "qwen3-embedding:8b").chat("s", "u")
+
+
+def test_chat_reads_stream(monkeypatch):
+    """채팅은 스트리밍(SSE)으로 받아 이어 붙인다. 서버가 JSON 한 덩어리로 답해도 읽는다."""
+    from factgate_internal import llm as m
+
+    class SSE:
+        headers = {"Content-Type": "text/event-stream"}
+        def raise_for_status(self): pass
+        def iter_lines(self, decode_unicode=False):
+            yield b'data: {"choices":[{"delta":{"role":"assistant"}}]}'
+            yield b""
+            yield 'data: {"choices":[{"delta":{"content":"{\\"a\\": "}}]}'.encode()
+            yield b'data: {"choices":[{"delta":{"content":"1}"}}]}'
+            yield b"data: [DONE]"
+
+    class Plain:
+        headers = {"Content-Type": "application/json"}
+        def raise_for_status(self): pass
+        def json(self): return {"choices": [{"message": {"content": "{\"a\": 2}"}}]}
+
+    sent = []
+    llm = LocalLLM("http://localhost:11434/v1", "m")
+    monkeypatch.setattr(m.requests, "post", lambda url, json, timeout, stream: (sent.append((json, stream)), SSE())[1])
+    assert llm.chat_json("s", "u") == {"a": 1}
+    assert sent[0][0]["stream"] is True and sent[0][1] is True
+    monkeypatch.setattr(m.requests, "post", lambda *a, **k: Plain())
+    assert llm.chat_json("s", "u") == {"a": 2}

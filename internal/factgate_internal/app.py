@@ -300,7 +300,7 @@ with t2:
         perturb = b.checkbox("수치 일부러 틀리게 (L2)")
         rangeize = c.checkbox("건수·인원 범위화 (L2)")
         decomp = d.checkbox("질의 분해 (L4, LLM 필요)", disabled=fg.llm is None)
-        if st.form_submit_button("합성하고 점검", type="primary"):
+        if st.form_submit_button("합성 텍스트 생성", type="primary"):
             how = f"로컬 LLM `{fg.llm.model}`" if fg.llm else "규칙 기반"
             bar = st.progress(0.0, text=f"합성 준비 중… ({how})")
             # 합성(원 주장마다: L3 일반화, L4 분해) → 점검(페이크 포함 반출 후보마다: 레드팀, 임베딩 유사도)

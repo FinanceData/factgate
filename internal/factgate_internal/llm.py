@@ -70,13 +70,19 @@ class LocalLLM:
     RETRIES = 2          # 연결이 끊긴 경우만 다시 시도(Ollama가 모델을 바꿔 올리는 중에 연결을 끊기도 함)
     RETRY_WAIT = 2.0     # 초, 시도마다 늘어남
 
-    def _post(self, path: str, body: dict) -> dict:
+    def _post(self, path: str, body: dict, stream: bool = False, parse=None):
+        """POST 하고 parse(response)를 돌려준다(기본은 JSON). stream=True면 응답을 받는 대로 읽는다."""
+        parse = parse or (lambda r: r.json())
         for attempt in range(self.RETRIES + 1):
             try:
-                r = requests.post(f"{self.base_url}{path}", json=body, timeout=self.timeout)
-                r.raise_for_status()
-                return r.json()
-            except requests.ConnectionError as e:
+                r = requests.post(f"{self.base_url}{path}", json=body, timeout=self.timeout, stream=stream)
+                try:
+                    r.raise_for_status()
+                    return parse(r)
+                finally:
+                    if hasattr(r, "close"):
+                        r.close()
+            except (requests.ConnectionError, requests.exceptions.ChunkedEncodingError) as e:
                 if attempt < self.RETRIES:
                     time.sleep(self.RETRY_WAIT * (attempt + 1))
                     continue
@@ -88,14 +94,12 @@ class LocalLLM:
         raise LLMError("로컬 LLM 호출 실패")
 
     def chat(self, system: str, user: str, temperature: float = 0.0) -> str:
-        data = self._post("/chat/completions", {
-            "model": self.model, "temperature": temperature,
+        """스트리밍으로 받는다. 응답이 다 만들어질 때까지 아무것도 보내지 않으면, 중간 장비(VPN·프록시 등)가
+        약 10초 만에 조용한 연결을 끊는 환경이 있어서다. 스트리밍이면 생성되는 대로 바이트가 오가 끊기지 않는다."""
+        return self._post("/chat/completions", {
+            "model": self.model, "temperature": temperature, "stream": True,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        })
-        try:
-            return data["choices"][0]["message"]["content"]
-        except (KeyError, IndexError, TypeError) as e:
-            raise LLMError("로컬 LLM 응답 형식이 OpenAI 호환이 아닙니다") from e
+        }, stream=True, parse=_read_chat_stream)
 
     def chat_json(self, system: str, user: str):
         """JSON 응답을 기대하는 호출. 코드펜스나 앞뒤 설명이 섞여도 파싱하고, 실패하면 한 번 다시 묻는다."""
@@ -153,6 +157,28 @@ def normalize_base_url(url: str) -> str:
 
 def env_allowed_hosts() -> list[str]:
     return [h.strip().lower() for h in os.environ.get("FACTGATE_LLM_ALLOWED_HOSTS", "").split(",") if h.strip()]
+
+
+def _read_chat_stream(r) -> str:
+    """OpenAI 호환 스트리밍 응답(SSE: 'data: {...}' 줄들, 끝은 'data: [DONE]')에서 본문을 이어 붙인다.
+    서버가 스트리밍을 무시하고 JSON 한 덩어리로 답해도 읽는다."""
+    if "text/event-stream" not in r.headers.get("Content-Type", ""):
+        try:
+            return r.json()["choices"][0]["message"]["content"]
+        except (ValueError, KeyError, IndexError, TypeError) as e:
+            raise LLMError("로컬 LLM 응답 형식이 OpenAI 호환이 아닙니다") from e
+    parts = []
+    for line in r.iter_lines(decode_unicode=False):
+        if not line.startswith(b"data:"):
+            continue
+        data = line[5:].strip()
+        if data == b"[DONE]":
+            break
+        try:
+            parts.append(json.loads(data)["choices"][0]["delta"].get("content") or "")
+        except (ValueError, KeyError, IndexError, TypeError) as e:
+            raise LLMError("로컬 LLM 스트리밍 응답 형식이 OpenAI 호환이 아닙니다") from e
+    return "".join(parts)
 
 
 def _server_message(r) -> str:
