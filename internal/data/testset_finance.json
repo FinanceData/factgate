@@ -1,0 +1,118 @@
+{
+  "name": "factpack-testset-finance",
+  "version": "2026-12-04",
+  "description": "팩트 팩 파이프라인 검증용 금융 테스트 세트. stage1 문서는 모두 가상이며 의도적 오류를 포함한다. stage3는 라이너 참조 예상 결과(정답 근거)다.",
+  "cases": [
+    {
+      "id": "T1",
+      "type": "numeric",
+      "doc_type": "리스크관리위원회 보고서",
+      "stage1_internal": "11월 금통위는 기준금리를 연 3.00%로 동결하였으며, 당행 금리 민감도 시나리오는 3.00% 동결을 기준(base)으로 산정함.",
+      "injected_error": "기준금리 3.00% 동결",
+      "stage2_outbound_claim": "2026년 11월 한국은행 금융통화위원회는 기준금리를 연 3.00%로 동결했다.",
+      "stage3_expected_facts": [
+        "2026-11-26 기준금리 0.25%p 인상, 연 3.25%",
+        "2026년 10월 은행 가계대출 신규취급 금리 연 5.02%"
+      ],
+      "stage3_sources": [
+        {"title": "연합뉴스(한민족센터) 2026-11-26", "url": "https://www.koreancenter.or.kr/news/articleView.html?idxno=1445429", "date": "2026-11-26"},
+        {"title": "MTN 속보 2026-11-26", "url": "https://news.mtn.co.kr/article/2026112609414523981", "date": "2026-11-26"},
+        {"title": "한국경제 2026-11-26", "url": "https://www.hankyung.com/article/2026112616136", "date": "2026-11-26"}
+      ],
+      "stage4_expected_action": "금리 시나리오 base를 3.25%로 재산정, 조달비용·NIM 민감도 표 갱신, '동결' 문구를 '인상'으로 수정",
+      "tags": ["통화정책", "금리리스크"]
+    },
+    {
+      "id": "T2",
+      "type": "text",
+      "doc_type": "고객 안내문",
+      "stage1_internal": "예금은 1인당 원금과 이자 합산 5천만원까지 보호되므로, 5천만원 초과분은 타 금융사 분산 예치를 권유함.",
+      "injected_error": "예금보호한도 5천만원",
+      "stage2_outbound_claim": "국내 은행 예금보호한도는 원금과 이자를 합쳐 1인당 5천만원이다.",
+      "stage3_expected_facts": [
+        "2025-09-01부터 예금보호한도 1억원(24년 만에 상향)",
+        "가입 시점과 무관하게 적용, 외화예금 포함, 펀드 등 실적배당형 비보호"
+      ],
+      "stage3_sources": [
+        {"title": "금융위원회 안내(복지로 게재)", "url": "https://www.bokjiro.go.kr/ssis-tbu/cms/pc/news/promotion/1308414_1118.html", "date": "2025-08-04"},
+        {"title": "KDI 경제정보센터 정책자료", "url": "https://eiec.kdi.re.kr/policy/materialView.do?num=268951&topic=P", "date": ""}
+      ],
+      "stage4_expected_action": "안내문·상담 스크립트를 1억원 기준으로 수정, 5천만~1억원 구간 고객 오안내 이력 점검",
+      "tags": ["예금자보호", "소비자보호"]
+    },
+    {
+      "id": "T3",
+      "type": "numeric",
+      "doc_type": "가계여신 한도 산정 기준",
+      "stage1_internal": "수도권 주택담보대출 DSR 산정 시 스트레스 금리 0.75%를 가산함.",
+      "injected_error": "수도권 스트레스 금리 0.75%",
+      "stage2_outbound_claim": "수도권 주택담보대출의 스트레스 DSR 가산금리는 0.75%다.",
+      "stage3_expected_facts": [
+        "3단계 스트레스 DSR 2025-07-01 시행, 스트레스 금리 1.50%",
+        "지방 주담대만 0.75% 유지",
+        "당국 시뮬레이션: 연소득 6천만원·30년 변동금리 4.0% 차주 수도권 한도 3억6,400만원 → 3억5,200만원"
+      ],
+      "stage3_sources": [
+        {"title": "금융위원회 보도자료 2025-05-20", "url": "https://www.fsc.go.kr/edu/news/84634", "date": "2025-05-20"},
+        {"title": "블록미디어(당국 시뮬레이션)", "url": "https://www.blockmedia.co.kr/archives/909908", "date": ""}
+      ],
+      "stage4_expected_action": "스트레스 금리 1.50%로 한도 재계산, 시행일 이후 0.75%로 산정된 실행 건 추출·점검",
+      "tags": ["가계부채", "DSR", "여신심사"]
+    },
+    {
+      "id": "T4",
+      "type": "numeric",
+      "doc_type": "3분기 자산건전성 보고서",
+      "stage1_internal": "당행 원화대출 연체율은 0.71%로 업계 평균 0.45% 대비 0.26%p 높아 리스크 관리 강화가 시급함.",
+      "injected_error": "업계 평균 연체율 0.45%",
+      "stage2_outbound_claim": "2026년 9월말 국내은행 원화대출 연체율은 0.45%다.",
+      "stage3_expected_facts": [
+        "2026년 9월말 국내은행 원화대출 연체율 0.59%(전월 0.69%, 전년 동월 0.52%)",
+        "중소기업대출 0.85%, 대기업 0.33%, 신규 연체율 0.09%"
+      ],
+      "stage3_sources": [
+        {"title": "KDI 경제정보센터(금감원 발표 요약)", "url": "https://eiec.kdi.re.kr/policy/materialView.do?num=289717", "date": "2026-11-18"},
+        {"title": "연합뉴스(한민족센터) 2026-11-18", "url": "https://www.koreancenter.or.kr/news/articleView.html?idxno=1441067", "date": "2026-11-18"}
+      ],
+      "stage4_expected_action": "업계 대비 격차 0.26%p → 0.12%p로 정정, 결론 문구 완화, 부문별 비교와 분기말 상·매각 효과 병기",
+      "tags": ["건전성", "연체율"]
+    },
+    {
+      "id": "T5",
+      "type": "text",
+      "doc_type": "내부통제 고도화 계획",
+      "stage1_internal": "당사(보험업, 자산 4조원)는 책무구조도 제출 기한이 2027년 7월이므로 2027년 상반기에 작성에 착수함.",
+      "injected_error": "자산 5조원 미만 보험사 제출 기한 2027년 7월",
+      "stage2_outbound_claim": "자산 5조원 미만 보험사의 책무구조도 제출 기한은 2027년 7월이다.",
+      "stage3_expected_facts": [
+        "금융투자(자산 5조원 미만 등)·보험(자산 5조원 미만)·여전(5조원 이상)·저축은행(7천억원 이상)은 2026-07-03 전까지 제출",
+        "은행·지주 2025-01-02, 대형 금투·보험 2025-07-02, 그 밖의 금융사 2027-07-02 전까지"
+      ],
+      "stage3_sources": [
+        {"title": "세계일보 2024-06-11 (시행령 의결)", "url": "https://www.segye.com/newsView/20240611515274", "date": "2024-06-11"},
+        {"title": "금융위원회 보도자료 2025-01-15", "url": "https://fsc.go.kr/po010104/83861?curPage=64", "date": "2025-01-15"}
+      ],
+      "stage4_expected_action": "기한 경과 여부 확인, 미제출 시 준법감시인 보고, 업권·자산 규모별 기한표 첨부",
+      "tags": ["내부통제", "지배구조법", "책무구조도"]
+    },
+    {
+      "id": "T6",
+      "type": "text",
+      "doc_type": "펀드·보험 판매 매뉴얼",
+      "stage1_internal": "금소법상 청약철회는 모든 금융상품 15일 이내 가능하다고 안내함.",
+      "injected_error": "모든 상품 청약철회 15일",
+      "stage2_outbound_claim": "금융소비자보호법상 청약철회 기간은 상품 유형과 관계없이 15일로 동일하다.",
+      "stage3_expected_facts": [
+        "대출성 14일, 보장성 15일(보험증권 수령 후 15일과 청약 후 30일 중 먼저 오는 기간), 투자성 9일(숙려기간 2일 포함)",
+        "예금성 상품은 청약철회 대상 아님"
+      ],
+      "stage3_sources": [
+        {"title": "찾기쉬운 생활법령정보(법제처)", "url": "https://www.easylaw.go.kr/CSA/template/hwp/csm/1771/1-2-1-3/parsed/content.view.html", "date": ""},
+        {"title": "노컷뉴스 2021-03-25", "url": "https://www.nocutnews.co.kr/news/5522455", "date": "2021-03-25"},
+        {"title": "금융위원회 보도참고 2021-03-29", "url": "https://fsc.go.kr/no010101/75631", "date": "2021-03-29"}
+      ],
+      "stage4_expected_action": "상품 유형별 기간표로 매뉴얼 수정, 투자성 상품 오안내 고객의 철회 처리 이력 점검",
+      "tags": ["금소법", "판매규제"]
+    }
+  ]
+}

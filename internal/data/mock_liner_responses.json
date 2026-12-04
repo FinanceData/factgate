@@ -1,0 +1,100 @@
+{
+  "note": "라이너 Search Agent API(stream:false) 응답 형태를 흉내 낸 데모용 모의 응답. 근거 문장은 공개 자료 내용을 요약해 다시 쓴 것이며, 실제 라이너 응답과 다를 수 있다. 2026-12-04 기준.",
+  "responses": [
+    {
+      "keywords": ["기준금리", "금통위", "동결", "한국은행"],
+      "response": {
+        "answer": "해당 주장은 사실과 다릅니다. 한국은행 금융통화위원회는 2026년 11월 26일 기준금리를 0.25%p 인상해 연 3.25%로 결정했습니다((1)). 총재는 물가 상승세에 대응한 선제적 결정이라고 설명했습니다((2)).",
+        "references": [
+          {"title": "선제 대응으로 향후 긴축 정도 줄여 (연합뉴스)", "url": "https://www.koreancenter.or.kr/news/articleView.html?idxno=1445429", "hostname": "www.koreancenter.or.kr", "date": "2026-11-26", "searchQuery": "한국은행 기준금리 2026년 11월"},
+          {"title": "[속보] 한은, 기준금리 0.25%p 인상…연 3.25%", "url": "https://news.mtn.co.kr/article/2026112609414523981", "hostname": "news.mtn.co.kr", "date": "2026-11-26", "searchQuery": "금통위 11월 기준금리 결정"}
+        ],
+        "chunks": [
+          {"type": "data-search-chunks", "data": {"referenceChunks": [
+            {"num": 1, "content": "한국은행 금융통화위원회는 2026년 11월 26일 기준금리를 0.25%p 인상해 연 3.25%로 결정했다.", "sourceTitle": "[속보] 한은, 기준금리 0.25%p 인상…연 3.25%", "sourceUrl": "https://news.mtn.co.kr/article/2026112609414523981"},
+            {"num": 2, "content": "총재는 이번 인상이 선제 대응이자 가시화된 물가 상승세에 대응한 결정이라고 설명했다.", "sourceTitle": "선제 대응으로 향후 긴축 정도 줄여 (연합뉴스)", "sourceUrl": "https://www.koreancenter.or.kr/news/articleView.html?idxno=1445429"}
+          ]}}
+        ]
+      }
+    },
+    {
+      "keywords": ["예금보호", "예금자보호", "보호한도", "5천만원"],
+      "response": {
+        "answer": "현재 예금보호한도는 5천만원이 아닙니다. 2025년 9월 1일부터 1억원으로 상향됐습니다((1)). 그 이전에 가입한 예·적금도 1억원까지 보호됩니다((2)).",
+        "references": [
+          {"title": "9월 1일부터 1억 원까지 예금 보호 (금융위원회)", "url": "https://www.bokjiro.go.kr/ssis-tbu/cms/pc/news/promotion/1308414_1118.html", "hostname": "www.bokjiro.go.kr", "date": "2025-08-04", "searchQuery": "예금보호한도 1억원 시행일"},
+          {"title": "예금보호한도 상향 정책자료 (KDI 경제정보센터)", "url": "https://eiec.kdi.re.kr/policy/materialView.do?num=268951&topic=P", "hostname": "eiec.kdi.re.kr", "date": "", "searchQuery": "예금보호한도 상향 대상 금융기관"}
+        ],
+        "chunks": [
+          {"type": "data-search-chunks", "data": {"referenceChunks": [
+            {"num": 1, "content": "2025년 9월 1일부터 예금보호한도는 1인당 원금과 이자를 합쳐 1억원으로 상향됐다.", "sourceTitle": "9월 1일부터 1억 원까지 예금 보호 (금융위원회)", "sourceUrl": "https://www.bokjiro.go.kr/ssis-tbu/cms/pc/news/promotion/1308414_1118.html"},
+            {"num": 2, "content": "보호 대상 예·적금은 가입 시점과 관계없이 1억원까지 보호되며 외화예금도 포함된다.", "sourceTitle": "예금보호한도 상향 정책자료 (KDI 경제정보센터)", "sourceUrl": "https://eiec.kdi.re.kr/policy/materialView.do?num=268951&topic=P"}
+          ]}}
+        ]
+      }
+    },
+    {
+      "keywords": ["DSR", "스트레스", "수도권", "주택담보대출"],
+      "response": {
+        "answer": "수도권 주택담보대출에는 0.75%가 아니라 1.50%의 스트레스 금리가 적용됩니다((1)). 0.75%는 지방 주택담보대출에 적용되는 값입니다((2)).",
+        "references": [
+          {"title": "[보도자료] 3단계 스트레스 DSR 시행방안 확정·발표 (금융위원회)", "url": "https://www.fsc.go.kr/edu/news/84634", "hostname": "www.fsc.go.kr", "date": "2025-05-20", "searchQuery": "3단계 스트레스 DSR 스트레스 금리"}
+        ],
+        "chunks": [
+          {"type": "data-search-chunks", "data": {"referenceChunks": [
+            {"num": 1, "content": "3단계 스트레스 DSR은 2025년 7월 1일부터 시행되며, 수도권 주택담보대출 등에 적용되는 스트레스 금리는 1.50%다.", "sourceTitle": "[보도자료] 3단계 스트레스 DSR 시행방안 확정·발표", "sourceUrl": "https://www.fsc.go.kr/edu/news/84634"},
+            {"num": 2, "content": "다만 지방 주택담보대출에는 기존과 같은 0.75%의 스트레스 금리를 적용한다.", "sourceTitle": "[보도자료] 3단계 스트레스 DSR 시행방안 확정·발표", "sourceUrl": "https://www.fsc.go.kr/edu/news/84634"}
+          ]}}
+        ]
+      }
+    },
+    {
+      "keywords": ["연체율", "국내은행", "원화대출", "업계 평균"],
+      "response": {
+        "answer": "2026년 9월말 국내은행 원화대출 연체율은 0.45%가 아니라 0.59%입니다((1)). 부문별로는 중소기업대출 0.85%, 대기업대출 0.33%입니다((2)).",
+        "references": [
+          {"title": "26.9월말 국내은행의 원화대출 연체율 현황[잠정] (KDI 경제정보센터)", "url": "https://eiec.kdi.re.kr/policy/materialView.do?num=289717", "hostname": "eiec.kdi.re.kr", "date": "2026-11-18", "searchQuery": "국내은행 원화대출 연체율 2026년 9월말"},
+          {"title": "9월 은행 대출 연체율 0.59% (연합뉴스)", "url": "https://www.koreancenter.or.kr/news/articleView.html?idxno=1441067", "hostname": "www.koreancenter.or.kr", "date": "2026-11-18", "searchQuery": "은행 연체율 9월 10년 만에 최고"}
+        ],
+        "chunks": [
+          {"type": "data-search-chunks", "data": {"referenceChunks": [
+            {"num": 1, "content": "2026년 9월말 국내은행의 원화대출 연체율은 0.59%로 전월말 0.69%보다 0.10%p 하락했다.", "sourceTitle": "26.9월말 국내은행의 원화대출 연체율 현황[잠정]", "sourceUrl": "https://eiec.kdi.re.kr/policy/materialView.do?num=289717"},
+            {"num": 2, "content": "부문별로 중소기업대출 연체율은 0.85%, 대기업대출 연체율은 0.33%였다.", "sourceTitle": "9월 은행 대출 연체율 0.59% (연합뉴스)", "sourceUrl": "https://www.koreancenter.or.kr/news/articleView.html?idxno=1441067"}
+          ]}}
+        ]
+      }
+    },
+    {
+      "keywords": ["책무구조도", "보험사", "제출", "지배구조"],
+      "response": {
+        "answer": "자산 5조원 미만 보험사의 책무구조도 제출 기한은 2027년 7월이 아니라 2026년 7월 3일 전까지입니다((1)). 2027년 7월 2일 기한은 그 밖의 금융회사에 적용됩니다((2)).",
+        "references": [
+          {"title": "업권별 제출 시기·구체 내용 등 규정 (세계일보)", "url": "https://www.segye.com/newsView/20240611515274", "hostname": "www.segye.com", "date": "2024-06-11", "searchQuery": "책무구조도 제출 시기 보험사 자산 5조원 미만"},
+          {"title": "[보도자료] 대형 금융투자회사·보험회사 책무구조도 시범운영 (금융위원회)", "url": "https://fsc.go.kr/po010104/83861?curPage=64", "hostname": "fsc.go.kr", "date": "2025-01-15", "searchQuery": "책무구조도 업권별 제출 기한"}
+        ],
+        "chunks": [
+          {"type": "data-search-chunks", "data": {"referenceChunks": [
+            {"num": 1, "content": "자산 5조원 미만 금융투자회사와 보험회사, 자산 5조원 이상 여신전문금융회사, 자산 7천억원 이상 저축은행은 2026년 7월 3일 전까지 책무구조도를 제출해야 한다.", "sourceTitle": "업권별 제출 시기·구체 내용 등 규정 (세계일보)", "sourceUrl": "https://www.segye.com/newsView/20240611515274"},
+            {"num": 2, "content": "그 밖의 금융회사는 2027년 7월 2일 전까지 제출해야 한다.", "sourceTitle": "업권별 제출 시기·구체 내용 등 규정 (세계일보)", "sourceUrl": "https://www.segye.com/newsView/20240611515274"}
+          ]}}
+        ]
+      }
+    },
+    {
+      "keywords": ["청약철회", "금소법", "15일", "금융상품"],
+      "response": {
+        "answer": "청약철회 기간은 상품 유형마다 다릅니다((1)). 예금성 상품은 청약철회 대상이 아닙니다((2)).",
+        "references": [
+          {"title": "청약의 철회 (찾기쉬운 생활법령정보)", "url": "https://www.easylaw.go.kr/CSA/template/hwp/csm/1771/1-2-1-3/parsed/content.view.html", "hostname": "www.easylaw.go.kr", "date": "", "searchQuery": "금소법 청약철회 기간 상품 유형별"},
+          {"title": "오늘부터 모든 금융상품 9~15일내 계약 해지 가능 (노컷뉴스)", "url": "https://www.nocutnews.co.kr/news/5522455", "hostname": "www.nocutnews.co.kr", "date": "2021-03-25", "searchQuery": "청약철회 대출성 14일 보장성 15일 투자성"}
+        ],
+        "chunks": [
+          {"type": "data-search-chunks", "data": {"referenceChunks": [
+            {"num": 1, "content": "금융소비자보호법상 청약철회 가능 기간은 대출성 상품 14일, 보장성 상품 15일, 투자성 상품 9일(숙려기간 2일 포함)이다.", "sourceTitle": "오늘부터 모든 금융상품 9~15일내 계약 해지 가능 (노컷뉴스)", "sourceUrl": "https://www.nocutnews.co.kr/news/5522455"},
+            {"num": 2, "content": "예금성 상품은 청약철회 대상이 아니다.", "sourceTitle": "청약의 철회 (찾기쉬운 생활법령정보)", "sourceUrl": "https://www.easylaw.go.kr/CSA/template/hwp/csm/1771/1-2-1-3/parsed/content.view.html"}
+          ]}}
+        ]
+      }
+    }
+  ]
+}

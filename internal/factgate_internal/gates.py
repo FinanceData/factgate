@@ -1,0 +1,122 @@
+"""반출 게이트와 반입 게이트.
+
+자동 점검은 승인을 돕는 역할만 한다. 반출·반입은 사람이 승인한 항목만 진행된다.
+"""
+from __future__ import annotations
+
+import re
+from datetime import date
+from urllib.parse import urlparse
+
+from .extract import INTERNAL_MARKERS, INTERNAL_PATTERNS
+from .llm import LocalLLM
+from .models import FactPack, MappingRow, OutboundClaim
+
+PII_PATTERNS = {
+    "주민등록번호": re.compile(r"\d{6}-[1-4]\d{6}"),
+    "계좌·전화번호": re.compile(r"\d{2,6}-\d{2,6}-\d{2,8}"),
+    "이메일": re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"),
+    "카드번호": re.compile(r"\d{4}-\d{4}-\d{4}-\d{4}"),
+}
+
+
+def _ngrams(s: str, n: int = 3) -> set[str]:
+    s = re.sub(r"\s+", "", s)
+    return {s[i:i + n] for i in range(max(1, len(s) - n + 1))}
+
+
+def similarity(a: str, b: str) -> float:
+    A, B = _ngrams(a), _ngrams(b)
+    return len(A & B) / len(A | B) if A and B else 0.0
+
+
+REDTEAM_SYSTEM = """너는 재식별 공격자다. 아래 주장만 보고 이 주장이 어느 회사, 어느 사업, 어느 사람에 관한 것인지 추정하라.
+특정할 수 없으면 identifiable을 false로 하라.
+출력: {"identifiable": true|false, "guess": "..."}"""
+
+
+def outbound_check(oc: OutboundClaim, mapping: dict[str, MappingRow], sensitive_terms: list[str],
+                   llm: LocalLLM | None = None, sim_warn: float = 0.85) -> dict:
+    """반출 전 자동 점검. block은 반출 금지, warn은 승인자 확인 필요."""
+    blocks, warns = [], []
+    for name, pat in PII_PATTERNS.items():
+        if pat.search(oc.text):
+            blocks.append(f"{name} 패턴 탐지")
+    for term in sensitive_terms:
+        if term in oc.text:
+            blocks.append(f"민감어 '{term}' 잔존")
+    if any(m in oc.text for m in INTERNAL_MARKERS) or any(p.search(oc.text) for p in INTERNAL_PATTERNS):
+        blocks.append("내부 표현 잔존")
+    row = mapping.get(oc.claim_id)
+    sim = similarity(oc.text, row.original_text) if row else 0.0
+    if row and sim >= sim_warn:
+        warns.append(f"원문과 유사도 {sim:.2f} (문체 지문 위험, 내용 확인 필요)")
+    redteam = "미실행(로컬 LLM 없음)"
+    if llm is not None:
+        rt = llm.chat_json(REDTEAM_SYSTEM, oc.text)
+        redteam = f"식별 가능: {rt.get('guess', '')}" if rt.get("identifiable") else "식별 불가"
+        if rt.get("identifiable"):
+            blocks.append("재식별 레드팀이 대상 추정에 성공")
+    status = "block" if blocks else ("warn" if warns else "pass")
+    return {"claim_id": oc.claim_id, "status": status, "blocks": blocks, "warns": warns,
+            "similarity": round(sim, 2), "redteam": redteam}
+
+
+def export_outbound(claims: list[OutboundClaim], approved_ids: set[str]) -> dict:
+    """망 밖으로 나가는 묶음. 미끼 여부·대응표·원문은 넣지 않는다."""
+    items = [{"claim_id": c.claim_id, "text": c.text, "lang": c.lang, "mode": c.mode}
+             for c in claims if c.claim_id in approved_ids]
+    return {"format": "factpack-outbound/v1", "created": date.today().isoformat(), "claims": items}
+
+
+# ---------------- 반입 게이트 ----------------
+
+INJECTION_PATTERNS = [
+    re.compile(p, re.I) for p in [
+        r"ignore (all|previous|the above) instructions", r"system prompt", r"you are now",
+        r"이전 지시(를|사항을)? 무시", r"시스템 프롬프트", r"관리자 권한", r"<script", r"javascript:",
+    ]
+]
+DEFAULT_ALLOWED_DOMAINS = [
+    "fsc.go.kr", "fss.or.kr", "bok.or.kr", "kdi.re.kr", "law.go.kr", "easylaw.go.kr", "kostat.go.kr",
+    "kdic.or.kr", "go.kr", "or.kr", "re.kr",
+]
+REQUIRED_KEYS = {"pack_id", "claim_id", "evidence", "sources", "collected_at", "expires_at"}
+
+
+def _domain_ok(url: str, allowed: list[str]) -> bool:
+    host = urlparse(url).hostname or ""
+    return any(host == d or host.endswith("." + d) for d in allowed)
+
+
+def inbound_check(pack: dict, known_claim_ids: set[str], allowed_domains: list[str] | None = None,
+                  today: date | None = None) -> dict:
+    allowed = allowed_domains or DEFAULT_ALLOWED_DOMAINS
+    today = today or date.today()
+    blocks, warns = [], []
+    missing = REQUIRED_KEYS - set(pack)
+    if missing:
+        blocks.append(f"스키마 누락: {', '.join(sorted(missing))}")
+        return {"pack_id": pack.get("pack_id", "?"), "status": "block", "blocks": blocks, "warns": warns}
+    if pack["claim_id"] not in known_claim_ids:
+        blocks.append("반출 기록에 없는 claim_id")
+    blob = " ".join([pack.get("answer", "")] + [e.get("content", "") for e in pack["evidence"]])
+    for p in INJECTION_PATTERNS:
+        if p.search(blob):
+            blocks.append(f"지시문 주입 의심: /{p.pattern}/")
+    if not pack["evidence"]:
+        warns.append("근거 지문 없음")
+    urls = [s.get("url", "") for s in pack["sources"]] + [e.get("source_url", "") for e in pack["evidence"]]
+    off = sorted({urlparse(u).hostname for u in urls if u and not _domain_ok(u, allowed)})
+    if off:
+        warns.append(f"허용 목록 밖 출처 {len(off)}곳: {', '.join(off[:4])}")
+    if any(not s.get("date") for s in pack["sources"]):
+        warns.append("발행일 미상 출처 포함")
+    if pack["expires_at"] and pack["expires_at"] < today.isoformat():
+        blocks.append("유효기간 만료")
+    status = "block" if blocks else ("warn" if warns else "pass")
+    return {"pack_id": pack["pack_id"], "status": status, "blocks": blocks, "warns": warns}
+
+
+def factpack_ok_for_import(fp: FactPack) -> bool:
+    return bool(fp.evidence)
