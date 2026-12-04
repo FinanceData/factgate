@@ -1,0 +1,48 @@
+name: 오프라인 설치 꾸러미
+
+# 망 안 PC용 FactGate Internal 설치 꾸러미(uv + Python + 휠)를 OS별로 만든다.
+# Actions 실행 화면의 Artifacts에서 zip을 받아 망연계로 들여보내면 된다.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["internal-v*"]
+  pull_request:
+    paths: ["internal/pyproject.toml", "internal/tools/make_offline_bundle.py", ".github/workflows/offline-bundle.yml"]
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        platform: [windows, linux, macos-arm64, macos-x64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python internal/tools/make_offline_bundle.py --platform ${{ matrix.platform }} --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: factgate-internal-${{ matrix.platform }}-offline
+          path: dist/*.zip
+          retention-days: 30
+
+  verify-linux:
+    name: 리눅스 꾸러미를 네트워크 없이 설치해 보기
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: factgate-internal-linux-offline
+      - name: 새 사용자 환경에서 오프라인 설치 → 데모
+        run: |
+          unzip -q factgate-internal-*-linux-offline.zip
+          export HOME=$(mktemp -d)
+          # 프록시를 없는 주소로 두어 네트워크를 끊고, 시스템 파이썬은 쓰지 않게 한다
+          export HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 UV_PYTHON_PREFERENCE=only-managed
+          sh factgate-internal-*-linux-offline/install.sh
+          "$HOME/.local/bin/factgate-internal" --version
+          "$HOME/.local/bin/factgate-internal" demo | tee demo.log
+          grep -q "'불일치 의심': 6" demo.log

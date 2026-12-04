@@ -14,7 +14,7 @@ const FILES = [
   ["contracts/ts/index.ts", "lib/contracts/ts/index.ts"],
   ["contracts/schemas/outbound-bundle.v1.schema.json", "lib/contracts/schemas/outbound-bundle.v1.schema.json"],
   ["contracts/schemas/factpack-bundle.v1.schema.json", "lib/contracts/schemas/factpack-bundle.v1.schema.json"],
-  ["internal/data/mock_liner_responses.json", "lib/collectors/mock-responses.json"],
+  ["internal/factgate_internal/data/mock_liner_responses.json", "lib/collectors/mock-responses.json"],
   ["docs/architecture.html", "public/architecture.html"],
 ];
 

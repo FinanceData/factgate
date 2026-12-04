@@ -1,7 +1,7 @@
-"""FactGate Internal 화면.  실행: streamlit run internal/app.py
+"""FactGate Internal 화면.  실행: factgate-internal ui
 
 역할: author(작성자)는 문서 업로드·주장 분류·합성까지, security(보안 담당자)는 반출·반입 승인까지 할 수 있다.
-사용자는 CLI로 만든다:  factgate-internal --home <작업 폴더> user add --name kim --role security
+처음 실행하면 화면에서 첫 보안 담당자 계정을 만들고, 그 뒤 사용자는 보안 담당자가 화면이나 CLI로 추가한다.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from factgate_internal.contracts import ContractError
 from factgate_internal.llm import LLMConfigError
 from factgate_internal.store import loads
 from factgate_internal.synthesize import SynthOptions
-from factgate_internal.users import AuthError, authenticate, has_users
+from factgate_internal.users import AuthError, add_user, authenticate, has_users
 from factgate_internal.workflow import FactGate, WorkflowError
 
 st.set_page_config(page_title="FactGate Internal", layout="wide")
@@ -42,8 +42,25 @@ with st.sidebar:
     st.caption(f"작업 폴더: `{fg.s.home}`")
     if "user" not in ss:
         if not has_users(fg.s.users_path):
-            st.warning("사용자가 없습니다. 터미널에서 먼저 만드세요:\n\n"
-                       f"`factgate-internal --home {fg.s.home} user add --name 이름 --role security`")
+            # 처음 실행: 사용자가 하나도 없을 때만 첫 보안 담당자 계정을 화면에서 만든다
+            st.info("처음 실행입니다. 보안 담당자 계정을 만드세요.")
+            with st.form("first_user"):
+                name = st.text_input("이름")
+                pw = st.text_input("비밀번호 (8자 이상)", type="password")
+                pw2 = st.text_input("비밀번호 확인", type="password")
+                if st.form_submit_button("계정 만들기"):
+                    if pw != pw2:
+                        st.error("비밀번호가 서로 다릅니다")
+                    elif has_users(fg.s.users_path):
+                        st.error("이미 계정이 있습니다. 로그인하세요")
+                    else:
+                        try:
+                            fg.s.ensure_dirs()
+                            ss.user = add_user(fg.s.users_path, name.strip(), "security", pw)
+                            st.rerun()
+                        except ValueError as e:
+                            st.error(str(e))
+            st.stop()
         with st.form("login"):
             name = st.text_input("이름")
             pw = st.text_input("비밀번호", type="password")
@@ -59,6 +76,18 @@ with st.sidebar:
     if st.button("로그아웃"):
         del ss.user
         st.rerun()
+    if user.role == "security":
+        with st.expander("사용자 추가"):
+            with st.form("add_user", clear_on_submit=True):
+                nu = st.text_input("이름")
+                nr = st.selectbox("역할", ["author", "security"], format_func=lambda r: "작성자" if r == "author" else "보안 담당자")
+                npw = st.text_input("비밀번호 (8자 이상)", type="password")
+                if st.form_submit_button("추가"):
+                    try:
+                        added = add_user(fg.s.users_path, nu.strip(), nr, npw)
+                        st.success(f"{added.name} 추가됨")
+                    except ValueError as e:
+                        st.error(str(e))
     st.divider()
     if fg.llm:
         stt = fg.llm.status()

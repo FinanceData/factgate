@@ -1,5 +1,6 @@
 """factgate-internal 명령줄 도구.
 
+    factgate-internal ui                                       화면 열기 (브라우저, 처음이면 계정 만들기부터)
     factgate-internal user add --name kim --role security     사용자 추가 (비밀번호 입력)
     factgate-internal ingest 문서.hwpx 보고서.pdf              ① 문서 수집
     factgate-internal extract                                  ① 주장 추출·분류
@@ -16,7 +17,7 @@
     factgate-internal status                                   로컬 LLM·저장소 상태
     factgate-internal demo                                     샘플 6건으로 전 과정 (모의 수집)
 
-공통 옵션 --home(기본 FACTGATE_HOME 또는 ./factgate-home), --actor(기본 사용자 계정 이름).
+공통 옵션 --home(기본 FACTGATE_HOME 또는 ~/factgate-home), --actor(기본 사용자 계정 이름).
 승인 명령은 승인자 비밀번호를 묻는다. 자동화에는 --password-stdin을 쓴다.
 """
 from __future__ import annotations
@@ -96,11 +97,49 @@ def run_demo(home: Path, log=print, seed: int = 7) -> dict:
     return {"findings": findings, "bundles": bundles, "report": report, "factgate": fg}
 
 
+def _version() -> str:
+    try:
+        from importlib.metadata import version
+        return version("factgate-internal")
+    except Exception:
+        return "dev"
+
+
+def streamlit_argv(home: Path, port: int, host: str, open_browser: bool) -> list[str]:
+    """망 안에서 쓰므로 사용 통계 전송을 끄고, 기본은 이 PC(127.0.0.1)에서만 열리게 한다."""
+    return ["streamlit", "run", str(PACKAGE_ROOT / "app.py"),
+            "--server.port", str(port), "--server.address", host,
+            "--server.headless", "false" if open_browser else "true",
+            "--server.fileWatcherType", "none",
+            "--browser.gatherUsageStats", "false",
+            "--runner.magicEnabled", "false",
+            "--client.toolbarMode", "minimal",
+            "--theme.base", "light"]
+
+
+def run_ui(home: Path, port: int, host: str, open_browser: bool) -> int:
+    from streamlit.web import cli as stcli
+
+    home = Path(home).expanduser().resolve()
+    os.environ["FACTGATE_HOME"] = str(home)
+    print(f"FactGate Internal 화면: http://{'localhost' if host == '127.0.0.1' else host}:{port}  (작업 폴더 {home})")
+    print("끄려면 Ctrl+C")
+    sys.argv = streamlit_argv(home, port, host, open_browser)
+    return stcli.main()
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="factgate-internal", description="FactGate Internal (망 안)")
-    ap.add_argument("--home", help="작업 폴더 (기본 FACTGATE_HOME 또는 ./factgate-home)")
-    ap.add_argument("--actor", default=os.environ.get("USER", "unknown"), help="감사 로그에 남길 작업자 이름")
+    ap.add_argument("--home", help="작업 폴더 (기본 FACTGATE_HOME 또는 ~/factgate-home)")
+    ap.add_argument("--actor", default=os.environ.get("USER") or os.environ.get("USERNAME") or "unknown",
+                    help="감사 로그에 남길 작업자 이름")
+    ap.add_argument("--version", action="version", version=f"%(prog)s {_version()}")
     sub = ap.add_subparsers(dest="cmd", required=True)
+
+    ui = sub.add_parser("ui", help="화면 열기 (Streamlit)")
+    ui.add_argument("--port", type=int, default=8501)
+    ui.add_argument("--host", default="127.0.0.1", help="다른 PC에서 접속하게 하려면 0.0.0.0 (망 안에서만)")
+    ui.add_argument("--no-browser", action="store_true", help="브라우저를 자동으로 열지 않음")
 
     u = sub.add_parser("user", help="사용자 관리")
     usub = u.add_subparsers(dest="ucmd", required=True)
@@ -157,8 +196,10 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     s = _settings(args.home)
     try:
+        if args.cmd == "ui":
+            return run_ui(s.home, args.port, args.host, not args.no_browser)
         if args.cmd == "demo":
-            run_demo(s.home if args.home else Path("factgate-demo"), seed=args.seed)
+            run_demo(s.home if args.home else Path.home() / "factgate-demo", seed=args.seed)
             return 0
         if args.cmd == "collect":  # 망 밖 단계: 저장소를 열지 않는다
             bundle = json.loads(Path(args.bundle).read_text(encoding="utf-8"))

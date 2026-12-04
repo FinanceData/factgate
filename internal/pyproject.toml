@@ -27,5 +27,9 @@ factgate-internal = "factgate_internal.cli:main"
 [tool.setuptools.packages.find]
 include = ["factgate_internal*"]
 
+# 화면·설정·샘플·계약 스키마를 함께 설치한다 (uv tool install 한 번으로 끝나게)
+[tool.setuptools.package-data]
+factgate_internal = ["app.py", "config/*.txt", "data/*.json", "data/sample_docs/*.txt", "schemas/*.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

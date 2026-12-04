@@ -13,7 +13,7 @@ from factgate_internal.models import OutboundClaim
 
 ROOT = Path(__file__).resolve().parents[2]
 EX = ROOT / "contracts" / "examples"
-DATA = Path(__file__).resolve().parent.parent / "data"
+DATA = Path(__file__).resolve().parent.parent / "factgate_internal" / "data"
 
 
 def load(rel):
@@ -85,3 +85,13 @@ def test_collect_rejects_invalid_outbound_bundle():
     """외부 도구 쪽도 금지 필드가 든 반출 묶음은 처리하지 않는다."""
     with pytest.raises(ContractError):
         collect(load("invalid/outbound_forbidden_doc_id.json"), MockCollector(str(DATA / "mock_liner_responses.json")))
+
+
+def test_packaged_schemas_match_repo():
+    """패키지에 넣는 스키마 사본이 저장소 원본(contracts/schemas)과 같아야 한다."""
+    pkg = Path(__file__).resolve().parent.parent / "factgate_internal" / "schemas"
+    repo = Path(__file__).resolve().parents[2] / "contracts" / "schemas"
+    if not repo.exists():
+        pytest.skip("저장소 밖에서 실행")
+    for f in repo.glob("*.json"):
+        assert (pkg / f.name).read_bytes() == f.read_bytes(), f"{f.name}: cp contracts/schemas/*.json internal/factgate_internal/schemas/"

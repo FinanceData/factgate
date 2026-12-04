@@ -277,9 +277,11 @@ factgate-internal demo                                      # 샘플 6건, 모�
 
 ### 4.10 배포 (온프레미스)
 
-- `internal/docker-compose.yml`: `factgate-internal`(Streamlit :8501), `ollama`(또는 vLLM). 두 서비스는 `internal: true` 네트워크에만 붙여 외부로 나가지 못하게 한다.
-- 오프라인 설치: 파이썬 휠 묶음(`wheelhouse/`), 컨테이너 이미지 tar, 모델 가중치를 반입 매체로 가져와 설치한다.
-- 볼륨: `data/`(SQLite, Chroma, 작업 파일), `config/`(민감어 사전, 허용 도메인, 사용자).
+- **설치는 uv 명령 하나.** 인터넷(또는 사내 PyPI 미러)이 되면 `uv tool install "git+https://github.com/FinanceData/factgate#subdirectory=internal"`, 망 안 PC는 오프라인 설치 꾸러미를 쓴다. 실행은 `factgate-internal ui`.
+- **오프라인 설치 꾸러미** (`internal/tools/make_offline_bundle.py`, CI `offline-bundle.yml`): OS별 zip에 uv 실행 파일, 파이썬 설치본(python-build-standalone), factgate-internal과 의존성 휠을 담는다. 망 안에서는 `install.cmd`(`install.sh`) 하나로 `uv python install --mirror file://…` → `uv tool install --offline --no-index --find-links wheelhouse` 순서로 설치한다. 관리자 권한 불필요, 사용자 폴더에만 설치.
+- 패키지 안에 화면(`app.py`), 기본 설정, 샘플·모의 응답, 계약 스키마 사본을 넣어 저장소 없이 동작한다. 편집하는 설정(민감어 사전·허용 도메인)은 처음 실행할 때 작업 폴더(`~/factgate-home/config`)로 복사해 쓰므로 업데이트해도 남는다.
+- 화면은 기본으로 127.0.0.1에만 열고, Streamlit 사용 통계 전송을 끈다. 처음 실행하면 화면에서 첫 보안 담당자 계정을 만든다.
+- 여러 사람이 한 서버를 함께 쓰는 경우(선택): 같은 설치에 `factgate-internal ui --host 0.0.0.0`, 로컬 LLM(Ollama·vLLM)은 망 안 별도 서버. 두 서비스는 외부로 나가지 못하는 네트워크에 둔다.
 
 ---
 
@@ -462,12 +464,14 @@ factgate/
 │   └── ts/                    # canonical.ts, validate.ts, types.ts (TS 구현)
 ├── internal/                  # FactGate Internal (망 안, 파이썬)
 │   ├── factgate_internal/     # config, store, audit, users, ingest, extract, synthesize, gates, apply, llm, workflow, cli
-│   ├── app.py                 # Streamlit 화면
-│   ├── config/                # sensitive_terms.txt, allowed_domains.txt, decoys.txt (사용자는 $FACTGATE_HOME/users.toml)
-│   ├── data/sample_docs/      # 가상 금융 보고서 T1~T6
+│   ├── factgate_internal/app.py      # Streamlit 화면 (factgate-internal ui)
+│   ├── factgate_internal/config/     # 기본 sensitive_terms.txt, allowed_domains.txt, decoys.txt (작업 폴더로 복사해 씀)
+│   ├── factgate_internal/data/       # 가상 금융 보고서 T1~T6, 모의 응답
+│   ├── factgate_internal/schemas/    # 계약 스키마 사본
+│   ├── tools/make_offline_bundle.py  # 오프라인 설치 꾸러미
 │   ├── tests/
 │   ├── pyproject.toml
-│   └── docker-compose.yml
+│   └── (선택) docker-compose.yml   # 여러 사람이 쓰는 공유 서버 배포용 (아직 없음)
 └── external/                  # FactGate External (망 밖, Next.js → Vercel)
     ├── app/                   # page.tsx·wizard.tsx(마법사), api/{health,validate,collect,finalize}
     ├── lib/                   # api.ts, factpack.ts, runner.ts, auth.ts, config.ts

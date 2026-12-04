@@ -10,7 +10,7 @@ from factgate_internal.extract import extract_claims
 from factgate_internal.gates import export_outbound, inbound_check, outbound_check
 from factgate_internal.models import MappingRow, OutboundClaim
 
-DATA = Path(__file__).resolve().parent.parent / "data"
+DATA = Path(__file__).resolve().parent.parent / "factgate_internal" / "data"
 MOCK = MockCollector(str(DATA / "mock_liner_responses.json"))
 
 

@@ -11,7 +11,7 @@ from factgate_internal.synthesize import SynthOptions
 from factgate_internal.users import User
 from factgate_internal.workflow import WorkflowError
 
-DATA = Path(__file__).resolve().parent.parent / "data"
+DATA = Path(__file__).resolve().parent.parent / "factgate_internal" / "data"
 SAMPLES = sorted((DATA / "sample_docs").glob("*.txt"))
 
 
@@ -152,3 +152,31 @@ def test_cli_manual_flow(tmp_path, monkeypatch, capsys):
     ap = capsys.readouterr().out.strip().rsplit(" ", 1)[-1]
     assert main(["--home", home, "export", "--approval", ap]) == 0
     assert main(["--home", home, "audit", "verify"]) == 0
+
+
+def test_ui_argv_keeps_data_inside():
+    """화면은 기본으로 이 PC에서만 열리고, 사용 통계를 밖으로 보내지 않는다."""
+    from factgate_internal.cli import streamlit_argv
+    from factgate_internal.config import PACKAGE_ROOT
+    argv = streamlit_argv(Path("/tmp/h"), 8501, "127.0.0.1", True)
+    opts = dict(zip(argv[3::2], argv[4::2]))
+    assert argv[2] == str(PACKAGE_ROOT / "app.py") and (PACKAGE_ROOT / "app.py").exists()
+    assert opts["--browser.gatherUsageStats"] == "false" and opts["--server.address"] == "127.0.0.1"
+
+
+def test_default_home_is_user_folder(monkeypatch):
+    from factgate_internal.config import Settings
+    monkeypatch.delenv("FACTGATE_HOME", raising=False)
+    assert Settings().home == Path.home() / "factgate-home"
+
+
+def test_config_lives_in_home_and_survives_reinstall(settings):
+    """민감어 사전 등은 작업 폴더로 복사해 쓰므로, 패키지를 다시 설치해도 편집 내용이 남는다."""
+    from factgate_internal.config import PACKAGE_ROOT
+    settings.ensure_dirs()
+    p = settings.sensitive_terms_path
+    assert p.parent == settings.home / "config"
+    assert p.read_bytes() == (PACKAGE_ROOT / "config" / "sensitive_terms.txt").read_bytes()
+    p.write_text("가나은행\n", encoding="utf-8")
+    settings.ensure_dirs()
+    assert p.read_text(encoding="utf-8") == "가나은행\n"

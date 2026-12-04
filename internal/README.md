@@ -4,24 +4,46 @@
 
 > 현재 상태: **M1 완료**. 문서 수집(TXT·MD·DOCX·PDF·XLSX·HWPX·HWP), SQLite 저장소, 해시 체인 감사 로그, 역할별 승인, 로컬 LLM 연결(폴백 포함), 묶음 분할 반출까지 만들었습니다. 반입 게이트·대조 판정은 프로토타입 수준으로 함께 붙어 있고, 벡터 DB(Chroma) 적재는 M3에서 합니다.
 
-## 빠른 시작
+## 설치와 실행
+
+[uv](https://docs.astral.sh/uv/) 명령 하나로 설치합니다. 파이썬을 따로 설치하거나 가상환경을 만들 필요가 없습니다(uv가 알아서 준비합니다).
+
+**인터넷이 되는 PC** (또는 사내 PyPI 미러가 있는 망)
 
 ```bash
-pip install -e "internal[dev]"
-factgate-internal demo                   # 샘플 6건 → 합성 → 승인 → 반출 → 모의 수집 → 반입 → 승인 → 대조 (factgate-demo/report.md)
-pytest -q internal                       # 테스트
+uv tool install "git+https://github.com/FinanceData/factgate#subdirectory=internal"
+factgate-internal ui
+```
+
+**망 안 PC (인터넷 없음)**: 오프라인 설치 꾸러미를 씁니다.
+
+1. 인터넷 되는 PC에서 꾸러미를 받습니다. GitHub Actions의 [오프라인 설치 꾸러미](../.github/workflows/offline-bundle.yml) 실행 결과(Artifacts)에서 내려받거나, 직접 만듭니다.
+   ```bash
+   python internal/tools/make_offline_bundle.py --platform windows   # linux, macos-arm64, macos-x64
+   ```
+2. zip을 망연계로 들여보내 풀고, **`install.cmd`를 더블클릭**합니다(리눅스·맥은 `./install.sh`). 꾸러미 안의 uv·파이썬·휠만 쓰고 네트워크는 쓰지 않습니다. 관리자 권한도 필요 없습니다.
+3. **`FactGate.cmd`를 더블클릭**하거나 새 터미널에서 `factgate-internal ui`를 실행합니다.
+
+꾸러미에는 uv 실행 파일, 파이썬 설치본(python-build-standalone), factgate-internal과 의존성 휠이 들어 있습니다(Windows 약 140MB). 업데이트는 새 꾸러미로 같은 설치를 다시 하면 되고, 데이터는 그대로 남습니다. 지우려면 `uv tool uninstall factgate-internal`.
+
+`factgate-internal ui`를 실행하면 브라우저가 열리고, **처음 한 번 보안 담당자 계정**을 화면에서 만듭니다. 다른 사용자는 보안 담당자가 화면 왼쪽 "사용자 추가"나 `factgate-internal user add`로 추가합니다. 화면은 기본으로 이 PC(127.0.0.1)에서만 열리고, Streamlit 사용 통계는 보내지 않습니다. 다른 PC에서 접속하게 하려면 `factgate-internal ui --host 0.0.0.0`(망 안에서만).
+
+데이터는 사용자 폴더의 `factgate-home`에 모입니다(DB, 업로드 사본, `outbox/` 반출 묶음, `config/` 민감어 사전·허용 도메인, `users.toml`). 다른 위치를 쓰려면 `FACTGATE_HOME` 또는 `--home`.
+
+```bash
+factgate-internal demo                   # 샘플 6건으로 전 과정 (~/factgate-demo/report.md)
 ```
 
 API 키와 로컬 LLM이 없어도 규칙 기반 모드로 끝까지 돌아갑니다. 데모의 기대 결과는 가상 보고서 6건에 넣어 둔 오류 6개가 모두 "불일치 의심"으로 나오는 것입니다.
 
-### 화면 (Streamlit)
+### 개발
 
 ```bash
-export FACTGATE_HOME=./factgate-home     # DB, 업로드 사본, 반출·반입 파일, users.toml이 여기에 생깁니다
-echo "작성자-비밀번호" | factgate-internal user add --name kim --role author --password-stdin
-echo "보안-비밀번호"   | factgate-internal user add --name lee --role security --password-stdin
-streamlit run internal/app.py
+pip install -e "internal[dev]"   # 또는 uv tool install --editable ./internal
+pytest -q internal
 ```
+
+### 화면
 
 | 탭 | 하는 일 | 누가 |
 | --- | --- | --- |
@@ -34,9 +56,11 @@ streamlit run internal/app.py
 ## CLI
 
 ```bash
-factgate-internal --home ./factgate-home --actor kim <명령>
+factgate-internal [--home ~/factgate-home] [--actor kim] <명령>
 
-user add --name lee --role security --password-stdin
+ui [--port 8501] [--host 127.0.0.1] [--no-browser]   # 화면
+
+user add --name lee --role security             # 비밀번호를 묻습니다 (자동화는 --password-stdin)
 ingest FILE...                                   # 같은 내용(SHA-256)은 한 번만 들어갑니다
 extract                                          # 아직 추출하지 않은 문서만
 claims                                           # 주장 목록과 분류
@@ -58,7 +82,7 @@ demo [--seed N]
 - 점검 결과가 `block`인 항목은 승인할 수 없습니다. `warn` 항목은 `--ack-warn`(화면에서는 확인 체크)이 있어야 승인됩니다.
 - 반출 묶음은 반출 승인 기록이 있어야만 만들어지고, 팩트 팩 대조는 반입 승인 기록이 있어야만 실행됩니다.
 - 반입 묶음의 `source_bundle`이 반출 기록(묶음 ID + SHA-256)과 맞지 않거나 이미 받은 묶음이면 통째로 거부합니다.
-- 반출 묶음은 `MAX_CLAIMS_PER_BUNDLE`(기본 50)개씩 나뉘고, `SEND_INTERVAL_HOURS`(기본 24) 간격으로 반출 권장 시각이 붙습니다.
+- 반출 묶음은 `FACTGATE_MAX_CLAIMS_PER_BUNDLE`(기본 50)개씩 나뉘고, `FACTGATE_SEND_INTERVAL_HOURS`(기본 24) 간격으로 반출 권장 시각이 붙습니다.
 
 ## 감사 로그 (I6)
 
@@ -81,13 +105,13 @@ export FACTGATE_LLM_ALLOWED_HOSTS=gpu01.corp    # 사설 IP·localhost·점 없�
 
 | 이름 | 기본값 | 뜻 |
 | --- | --- | --- |
-| `FACTGATE_HOME` | `./factgate-home` | DB·파일·사용자 저장 위치 |
-| `FACTGATE_CONFIG_DIR` | `internal/config` | 민감어 사전, 미끼, 허용 도메인 |
-| `DECOY_RATIO` | `0.5` | 진짜 주장 1개당 미끼 수 |
-| `MAX_CLAIMS_PER_BUNDLE` | `50` | 반출 묶음 하나의 최대 주장 수 |
-| `SEND_INTERVAL_HOURS` | `24` | 묶음 사이 반출 권장 간격 |
-| `SIM_JACCARD`, `SIM_COSINE` | `0.85`, `0.92` | 원문 유사도 warn 기준 |
-| `PACK_TTL_DAYS` | `90` | 팩트 팩 유효 기간 |
+| `FACTGATE_HOME` | `~/factgate-home` | DB·파일·사용자 저장 위치 |
+| `FACTGATE_CONFIG_DIR` | `$FACTGATE_HOME/config` | 민감어 사전, 미끼, 허용 도메인 (처음 실행 때 기본값 복사) |
+| `FACTGATE_DECOY_RATIO` | `0.5` | 진짜 주장 1개당 미끼 수 |
+| `FACTGATE_MAX_CLAIMS_PER_BUNDLE` | `50` | 반출 묶음 하나의 최대 주장 수 |
+| `FACTGATE_SEND_INTERVAL_HOURS` | `24` | 묶음 사이 반출 권장 간격 |
+| `FACTGATE_SIM_JACCARD`, `FACTGATE_SIM_COSINE` | `0.85`, `0.92` | 원문 유사도 warn 기준 |
+| `FACTGATE_PACK_TTL_DAYS` | `90` | 팩트 팩 유효 기간 |
 
 ## 문서 형식
 
@@ -121,13 +145,15 @@ factgate_internal/
   apply.py       대응표로 원문 재연결, 대조 판정, 보고서
   workflow.py    위 모듈을 묶은 업무 단계 (화면·CLI가 같이 씀)
   cli.py         factgate-internal
-app.py           Streamlit 화면
-config/          sensitive_terms.txt, decoys.txt, allowed_domains.txt
-data/            가상 금융 보고서 6건, 모의 라이너 응답, 테스트 세트(T1~T6)
+  app.py         Streamlit 화면 (factgate-internal ui)
+  config/        기본 sensitive_terms.txt, decoys.txt, allowed_domains.txt (작업 폴더로 복사해 씀)
+  data/          가상 금융 보고서 6건, 모의 라이너 응답, 테스트 세트(T1~T6)
+  schemas/       계약 스키마 사본 (원본 contracts/schemas, 테스트가 같은지 확인)
+tools/make_offline_bundle.py   망 안 PC용 오프라인 설치 꾸러미
 ```
 
 ## 운영 전 확인할 것
 
-- `config/sensitive_terms.txt`에 회사·거래처·프로젝트명을 채우세요(화면 ①에서도 편집 가능, 감사 로그에는 건수와 해시만 남음).
-- `config/allowed_domains.txt`를 기관 정책에 맞추세요.
-- 모의 응답(`data/mock_liner_responses.json`)은 2026-12-04 기준 공개 자료를 요약한 것이며, 실제 라이너 응답과 다를 수 있습니다.
+- `~/factgate-home/config/sensitive_terms.txt`에 회사·거래처·프로젝트명을 채우세요(화면 ①에서도 편집 가능, 감사 로그에는 건수와 해시만 남음).
+- `~/factgate-home/config/allowed_domains.txt`를 기관 정책에 맞추세요.
+- 모의 응답(`factgate_internal/data/mock_liner_responses.json`)은 2026-12-04 기준 공개 자료를 요약한 것이며, 실제 라이너 응답과 다를 수 있습니다.

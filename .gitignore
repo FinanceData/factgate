@@ -13,3 +13,4 @@ factgate-home/
 factgate-demo/
 next-env.d.ts
 *.tsbuildinfo
+build/

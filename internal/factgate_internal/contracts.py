@@ -24,8 +24,9 @@ from jsonschema import Draft202012Validator
 OUTBOUND_FORMAT = "factgate-outbound/v1"
 FACTPACK_FORMAT = "factgate-factpack/v1"
 
-_REPO_CONTRACTS = Path(__file__).resolve().parents[2] / "contracts"
-CONTRACTS_DIR = Path(os.environ.get("FACTGATE_CONTRACTS_DIR", _REPO_CONTRACTS))
+# 스키마 사본을 패키지에 넣어 설치한다(uv tool install). 원본은 저장소 contracts/schemas, 같은지는 테스트가 확인한다.
+_PACKAGED = Path(__file__).resolve().parent
+CONTRACTS_DIR = Path(os.environ.get("FACTGATE_CONTRACTS_DIR", _PACKAGED))
 SCHEMA_FILES = {
     OUTBOUND_FORMAT: "outbound-bundle.v1.schema.json",
     FACTPACK_FORMAT: "factpack-bundle.v1.schema.json",

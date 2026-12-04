@@ -75,7 +75,9 @@ jobs:
           node-version: "22.x"
           cache: npm
           cache-dependency-path: external/package-lock.json
-      - run: pip install -e internal
+      - uses: astral-sh/setup-uv@v6
+      - name: 사용자와 같은 방식으로 설치 (uv tool install, 저장소 밖에서도 동작하는지)
+        run: uv tool install ./internal
       - run: npm ci
         working-directory: external
       - run: bash scripts/interop.sh

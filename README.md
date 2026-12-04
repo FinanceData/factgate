@@ -5,12 +5,14 @@
 > 현재 단계: **M2 완료** (Vercel 배포 전). 내부 도구(파이썬: 문서 수집, SQLite, 감사 로그, 역할별 승인, 로컬 LLM)와 외부 도구(Next.js: 묶음 검증, 근거 수집, 팩트 팩 생성, 모의 모드, Basic 인증)를 만들고, 둘이 계약 파일로 이어지는 것을 CI 연동 테스트로 확인합니다. 요구사항 전체는 [`docs/PRD.md`](docs/PRD.md)에 있습니다.
 
 ```bash
-pip install -e "internal[dev]"
+uv tool install "git+https://github.com/FinanceData/factgate#subdirectory=internal"   # 망 안 도구 설치 (망 안 PC는 오프라인 꾸러미)
+factgate-internal ui            # 화면 열기 (처음이면 보안 담당자 계정부터)
 factgate-internal demo          # 샘플 6건을 반출 → 모의 수집 → 반입 → 대조까지 한 번에
-streamlit run internal/app.py   # 4단계 승인 화면
 (cd external && npm install && npm run dev)   # 망 밖 도구 (키 없으면 모의 모드)
 bash scripts/interop.sh         # 파이썬 반출 → TS 수집 → 파이썬 반입·대조 연동 테스트
 ```
+
+망 안 PC에는 인터넷이 없으므로 uv·파이썬·의존성을 담은 **오프라인 설치 꾸러미**(zip)를 들여보내 `install.cmd` 한 번으로 설치합니다. 자세한 방법은 [internal/README.md](internal/README.md#설치와-실행)에 있습니다.
 
 <p align="center">
   <img src="docs/assets/architecture.svg" alt="FactGate 아키텍처: 망 안(FactGate Internal) ① 수집·추출 → ② 합성 → ③ 반출 게이트 → 망연계 → 망 밖(FactGate External) ④ 묶음 검증·근거 수집·팩트 팩 생성 → 망연계 → ⑤ 반입 게이트 → ⑥ 내부 적용 → ⑦ 검토 뷰어" width="100%">
@@ -157,7 +159,7 @@ factgate/
 
 | | Internal | External |
 | --- | --- | --- |
-| 방식 | Docker Compose (앱 + Ollama/vLLM), `internal: true` 네트워크로 외부 연결 차단, 오프라인 설치 | Vercel, Root Directory `external/` |
+| 방식 | `uv tool install` 한 줄. 망 안 PC는 오프라인 꾸러미(uv·파이썬·휠)를 풀고 `install.cmd` 한 번 | Vercel, Root Directory `external/` |
 | 필수 설정 | `FACTGATE_LLM_URL`, `FACTGATE_LLM_MODEL`, `FACTGATE_EMBED_MODEL` | `LINER_API_KEY` (없으면 모의 모드), `FACTGATE_ACCESS_TOKEN` |
 | 데모 | 로컬 LLM 없이 규칙 기반 + 모의 응답으로 끝까지 실행 | 키 없이 모의 모드로 끝까지 실행 |
 
