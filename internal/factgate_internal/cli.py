@@ -2,6 +2,7 @@
 
     factgate-internal ui                                       화면 열기 (브라우저, 처음이면 계정 만들기부터)
     factgate-internal user add --name kim --role security     사용자 추가 (비밀번호 입력)
+    factgate-internal user passwd --name kim                  비밀번호 초기화 (로그인 유지도 끊김)
     factgate-internal ingest 문서.hwpx 보고서.pdf              ① 문서 수집
     factgate-internal extract                                  ① 주장 추출·분류
     factgate-internal claims                                   ① 주장 목록
@@ -147,6 +148,9 @@ def main(argv=None) -> int:
     ua.add_argument("--name", required=True)
     ua.add_argument("--role", required=True, choices=["author", "security"])
     ua.add_argument("--password-stdin", action="store_true")
+    up = usub.add_parser("passwd", help="비밀번호 초기화")
+    up.add_argument("--name", required=True)
+    up.add_argument("--password-stdin", action="store_true")
 
     i = sub.add_parser("ingest", help="① 문서 수집")
     i.add_argument("files", nargs="+")
@@ -197,11 +201,16 @@ def main(argv=None) -> int:
             run_demo(s.home if args.home else Path.home() / "factgate-demo", seed=args.seed)
             return 0
         if args.cmd == "user":
-            pw = _password(args, "새 비밀번호(8자 이상): ")
+            pw = _password(args, "새 비밀번호: ")
             if not args.password_stdin and pw != getpass.getpass("한 번 더: "):
                 print("비밀번호가 서로 다릅니다", file=sys.stderr)
                 return 2
             s.ensure_dirs()
+            if args.ucmd == "passwd":
+                # 작업 폴더에 직접 접근하는 관리자용: 화면 로그인이 안 될 때도 쓸 수 있다
+                user = FactGate(s, llm=None).reset_password(None, args.name, pw, actor_name=args.actor)
+                print(f"비밀번호 초기화: {user.name} ({user.role})")
+                return 0
             user = add_user(s.users_path, args.name, args.role, pw)
             print(f"사용자 추가: {user.name} ({user.role})")
             return 0

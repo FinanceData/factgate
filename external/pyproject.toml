@@ -28,3 +28,8 @@ factgate_external = ["app.py", "data/*.json", "schemas/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# 버전을 올리지 않아도 소스가 바뀌면 다시 빌드한다
+# (uv tool install --force ./external 가 예전 빌드 캐시를 재사용해 옛 코드가 설치되는 것을 막는다)
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "factgate_external/**/*" }]

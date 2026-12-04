@@ -89,22 +89,28 @@ def _llm_claims(doc_id: str, location: str, text: str, llm: LocalLLM) -> list[Cl
 
 
 def extract_from_blocks(doc_id: str, blocks: list[tuple[str, str]], llm: LocalLLM | None = None,
-                        on_fallback=None) -> list[Claim]:
+                        on_fallback=None, on_block=None) -> list[Claim]:
     """blocks: [(location, text)] — 본문(text) 블록만 넘긴다.
 
     LLM이 있으면 블록마다 LLM으로, 실패하면 그 블록만 규칙으로 처리한다(on_fallback(location, 사유) 호출).
+    on_block(location)은 블록 하나를 끝낼 때마다 불린다(진행 표시용).
     """
     claims: list[Claim] = []
     for location, text in blocks:
-        if llm is not None:
-            try:
-                claims += _llm_claims(doc_id, location, text, llm)
-                continue
-            except LLMError as e:
-                if on_fallback:
-                    on_fallback(location, str(e))
-        claims += _rule_claims(doc_id, location, text)
+        claims += _block_claims(doc_id, location, text, llm, on_fallback)
+        if on_block:
+            on_block(location)
     return claims
+
+
+def _block_claims(doc_id: str, location: str, text: str, llm: LocalLLM | None, on_fallback) -> list[Claim]:
+    if llm is not None:
+        try:
+            return _llm_claims(doc_id, location, text, llm)
+        except LLMError as e:
+            if on_fallback:
+                on_fallback(location, str(e))
+    return _rule_claims(doc_id, location, text)
 
 
 def extract_claims(doc_id: str, text: str, llm: LocalLLM | None = None) -> list[Claim]:

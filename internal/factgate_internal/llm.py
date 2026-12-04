@@ -12,6 +12,9 @@
   FACTGATE_LLM_TIMEOUT        초, 기본 120
   FACTGATE_LLM_ALLOWED_HOSTS  사내 DNS 이름처럼 사설 IP가 아닌 호스트를 허용할 때, 쉼표로 구분
 
+화면(보안 담당자)에서 저장한 연결 설정은 작업 폴더의 llm.json에 있고, 있으면 환경 변수보다 먼저 쓴다.
+llm.json의 allowed_hosts는 보안 담당자가 "망 안 주소임을 확인"하고 허용한 호스트다.
+
 불변 조건 I2: 엔드포인트는 망 안 주소여야 한다. localhost, 사설·루프백 IP, 점 없는 이름(컨테이너 서비스명),
 .local/.internal/.lan 이름, 허용 목록에 있는 이름만 받고, 나머지는 기동을 거부한다.
 """
@@ -22,7 +25,10 @@ import json
 import math
 import os
 import re
+import time
 from urllib.parse import urlparse
+
+from pathlib import Path
 
 import requests
 
@@ -61,13 +67,23 @@ class LocalLLM:
         self.embed_model = embed_model
         self.timeout = timeout
 
+    RETRIES = 2          # 연결이 끊긴 경우만 다시 시도(Ollama가 모델을 바꿔 올리는 중에 연결을 끊기도 함)
+    RETRY_WAIT = 2.0     # 초, 시도마다 늘어남
+
     def _post(self, path: str, body: dict) -> dict:
-        try:
-            r = requests.post(f"{self.base_url}{path}", json=body, timeout=self.timeout)
-            r.raise_for_status()
-            return r.json()
-        except (requests.RequestException, ValueError) as e:
-            raise LLMError(f"로컬 LLM 호출 실패: {e}") from e
+        for attempt in range(self.RETRIES + 1):
+            try:
+                r = requests.post(f"{self.base_url}{path}", json=body, timeout=self.timeout)
+                r.raise_for_status()
+                return r.json()
+            except requests.ConnectionError as e:
+                if attempt < self.RETRIES:
+                    time.sleep(self.RETRY_WAIT * (attempt + 1))
+                    continue
+                raise LLMError(f"로컬 LLM 호출 실패: {e}") from e
+            except (requests.RequestException, ValueError) as e:
+                raise LLMError(f"로컬 LLM 호출 실패: {e}") from e
+        raise LLMError("로컬 LLM 호출 실패")
 
     def chat(self, system: str, user: str, temperature: float = 0.0) -> str:
         data = self._post("/chat/completions", {
@@ -120,12 +136,62 @@ def cosine(a: list[float], b: list[float]) -> float:
     return dot / (na * nb) if na and nb else 0.0
 
 
-def get_llm() -> LocalLLM | None:
-    """환경변수가 없으면 None(규칙 기반 데모 모드). 주소가 망 밖이면 LLMConfigError."""
+def normalize_base_url(url: str) -> str:
+    """'http://host:11434', '.../v1/', '.../v1/models' 처럼 넣어도 OpenAI 호환 기준 주소(.../v1)로 맞춘다."""
+    url = (url or "").strip().rstrip("/")
+    for tail in ("/models", "/chat/completions", "/embeddings"):
+        if url.endswith(tail):
+            url = url[: -len(tail)]
+    if url and not url.endswith("/v1"):
+        url += "/v1"
+    return url
+
+
+def env_allowed_hosts() -> list[str]:
+    return [h.strip().lower() for h in os.environ.get("FACTGATE_LLM_ALLOWED_HOSTS", "").split(",") if h.strip()]
+
+
+def list_models(base_url: str, allowed_hosts: list[str] | None = None, timeout: int = 10) -> list[str]:
+    """엔드포인트의 모델 목록. 망 안 주소 검사(I2)를 먼저 하고, 실패하면 LLMConfigError·LLMError."""
+    base_url = normalize_base_url(base_url)
+    host = urlparse(base_url).hostname or ""
+    if not is_internal_host(host, env_allowed_hosts() + list(allowed_hosts or [])):
+        raise LLMConfigError(f"'{host}'는 망 안 주소로 확인되지 않았습니다")
+    try:
+        r = requests.get(f"{base_url}/models", timeout=timeout)
+        r.raise_for_status()
+        return sorted(m["id"] for m in r.json().get("data", []) if m.get("id"))
+    except (requests.RequestException, ValueError, KeyError, TypeError) as e:
+        raise LLMError(f"모델 목록을 가져오지 못했습니다: {e}") from e
+
+
+def load_llm_config(path: Path | None) -> dict | None:
+    if not path or not Path(path).exists():
+        return None
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except ValueError as e:
+        raise LLMConfigError(f"{path} 를 읽을 수 없습니다: {e}") from e
+
+
+def llm_from_config(cfg: dict) -> LocalLLM | None:
+    """llm.json 내용으로 만든다. url이나 model이 비었으면 None(규칙 기반, 화면에서 '사용 안 함'으로 저장한 경우)."""
+    if not cfg.get("url") or not cfg.get("model"):
+        return None
+    return LocalLLM(normalize_base_url(cfg["url"]), cfg["model"], cfg.get("embed_model") or None,
+                    int(cfg.get("timeout") or os.environ.get("FACTGATE_LLM_TIMEOUT", "120")),
+                    env_allowed_hosts() + [h.lower() for h in cfg.get("allowed_hosts", [])])
+
+
+def get_llm(config_path: Path | None = None) -> LocalLLM | None:
+    """llm.json(화면에서 저장)이 있으면 그것을, 없으면 환경변수를 쓴다.
+    둘 다 없으면 None(규칙 기반 데모 모드). 주소가 망 밖이면 LLMConfigError."""
+    if (cfg := load_llm_config(config_path)) is not None:
+        return llm_from_config(cfg)
     url = os.environ.get("FACTGATE_LLM_URL") or os.environ.get("FACTPACK_LLM_URL")
     model = os.environ.get("FACTGATE_LLM_MODEL") or os.environ.get("FACTPACK_LLM_MODEL")
     if not url or not model:
         return None
-    allowed = [h.strip().lower() for h in os.environ.get("FACTGATE_LLM_ALLOWED_HOSTS", "").split(",") if h.strip()]
+    allowed = env_allowed_hosts()
     return LocalLLM(url, model, os.environ.get("FACTGATE_EMBED_MODEL") or None,
                     int(os.environ.get("FACTGATE_LLM_TIMEOUT", "120")), allowed)

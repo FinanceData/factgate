@@ -37,7 +37,11 @@ uv tool install ./internal
 
 `factgate-internal ui`를 실행하면 브라우저가 열리고, **처음 한 번 보안 담당자 계정**을 화면에서 만듭니다. 다른 사용자는 보안 담당자가 화면 왼쪽 "사용자 추가"나 `factgate-internal user add`로 추가합니다. 화면은 기본으로 이 PC(127.0.0.1)에서만 열리고, Streamlit 사용 통계는 보내지 않습니다. 다른 PC에서 접속하게 하려면 `factgate-internal ui --host 0.0.0.0`(망 안에서만).
 
-데이터는 사용자 폴더의 `factgate-home`에 모입니다(DB, 업로드 사본, `outbox/` 반출 묶음, `config/` 민감어 사전·허용 도메인, `users.toml`). 다른 위치를 쓰려면 `FACTGATE_HOME` 또는 `--home`.
+데이터는 사용자 폴더의 `factgate-home`에 모입니다(DB, 업로드 사본, `outbox/` 반출 묶음, `config/` 민감어 사전·허용 도메인, `users.toml`, 로그인 유지용 `sessions.json`). 다른 위치를 쓰려면 `FACTGATE_HOME` 또는 `--home`.
+
+비밀번호 길이 제한은 없습니다(빈 비밀번호만 거부). 비밀번호를 잊으면 보안 담당자가 화면 왼쪽 "비밀번호 초기화"에서 바꾸거나, 작업 폴더에 접근할 수 있는 관리자가 `factgate-internal user passwd --name 이름`으로 바꿉니다. 초기화하면 그 사용자의 로그인 유지가 끊기고 감사 로그에 남습니다(비밀번호는 남지 않음).
+
+화면에 로그인하면 새로고침해도 8시간 동안 로그인이 유지됩니다(`FACTGATE_SESSION_HOURS`로 바꿈). 브라우저 쿠키에는 무작위 토큰만 들어가고, 서버에는 그 해시만 저장합니다. 로그아웃하면 토큰은 바로 무효가 됩니다.
 
 ```bash
 factgate-internal demo                   # 샘플 6건으로 전 과정 (~/factgate-demo/report.md)
@@ -106,6 +110,8 @@ export FACTGATE_EMBED_MODEL=bge-m3              # 선택: 원문↔합성 임베
 export FACTGATE_LLM_ALLOWED_HOSTS=gpu01.corp    # 사설 IP·localhost·점 없는 호스트·.internal/.local/.lan 외 주소를 쓸 때만
 ```
 
+**화면에서 연결하기.** 보안 담당자는 화면 왼쪽 "로컬 LLM 연결"에서 서버 주소를 넣고(`…/v1/models`를 그대로 붙여도 됨) 모델 목록을 불러와 채팅·임베딩 모델을 고른 뒤 "저장하고 연결"을 누릅니다. 설정은 작업 폴더의 `llm.json`에 저장되고 환경 변수보다 먼저 쓰이며, 바꿀 때마다 감사 로그에 남습니다. 기본 주소는 `FACTGATE_LLM_URL`이 있으면 그것을, 없으면 사내 Ollama 주소(`http://100.101.227.8:11434/v1`)를 보여 줍니다. 사설·루프백 대역이 아닌 주소(예: Tailscale 같은 VPN의 100.64.0.0/10)는 보안 담당자가 "망 안 주소임을 확인"해야 허용됩니다. 원문 문서가 LLM으로 가기 때문입니다.
+
 공인 주소로 보이는 엔드포인트는 설정 단계에서 거부합니다. 연결하면 주장 추출, 일반 주장화(L3), 질의 분해(L4), 재식별 레드팀, 근거 대조 판정을 LLM이 맡습니다. LLM 호출이 실패하면 해당 블록·주장만 규칙 기반으로 처리하고 화면에 알립니다(레드팀 실패는 warn). 프로토타입의 `FACTPACK_LLM_*` 이름도 읽습니다.
 
 ## 설정 (환경 변수)
@@ -141,6 +147,7 @@ factgate_internal/
   store.py       SQLite 스키마, 트랜잭션
   audit.py       해시 체인 감사 로그
   users.py       역할·비밀번호(PBKDF2) — FACTGATE_HOME/users.toml
+  sessions.py    화면 로그인 유지 토큰(해시만 저장) — FACTGATE_HOME/sessions.json
   ingest.py      문서 형식별 수집 → 본문/표 블록
   contracts.py   계약 스키마 검증, 정규화 해시, 묶음 생성
   models.py      Claim(s-), OutboundClaim(c-), MappingRow, FactPack(p-)

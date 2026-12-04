@@ -180,3 +180,48 @@ def test_config_lives_in_home_and_survives_reinstall(settings):
     p.write_text("가나은행\n", encoding="utf-8")
     settings.ensure_dirs()
     assert p.read_text(encoding="utf-8") == "가나은행\n"
+
+
+def test_reset_documents(tmp_path):
+    fg = run_demo(tmp_path / "demo", log=lambda *_: None)["factgate"]
+    assert fg.findings() and any(fg.s.outbox_dir.iterdir()) and any(fg.s.uploads_dir.iterdir())
+    with pytest.raises(PermissionError):
+        fg.reset_documents(User("author1", "author"))
+    assert fg.store.one("SELECT COUNT(*) AS n FROM documents")["n"] == 6
+
+    n = fg.reset_documents(User("sec1", "security"))
+    assert n["documents"] == 6 and n["findings"] == 6 and n["files"] > 0
+    for t in fg.RESET_TABLES:
+        assert fg.store.one(f"SELECT COUNT(*) AS n FROM {t}")["n"] == 0, t
+    for d in (fg.s.uploads_dir, fg.s.outbox_dir, fg.s.inbox_dir):
+        assert not any(d.iterdir())
+    # 감사 로그는 남고 초기화 기록이 붙으며, 체인도 그대로 맞는다
+    assert fg.audit_rows(1)[0]["action"] == "reset_documents"
+    assert fg.verify_audit() == []
+    # 같은 문서를 다시 올릴 수 있다(중복으로 막히지 않는다)
+    assert all(r.status == "ok" for r in fg.ingest([(p.name, p.read_bytes()) for p in SAMPLES], "author1"))
+
+
+def test_extract_progress(fg, users):
+    author, _ = users
+    fg.ingest([(p.name, p.read_bytes()) for p in SAMPLES], author.name)
+    seen = []
+    res = fg.extract(author.name, on_progress=lambda p: seen.append((p.done_blocks, p.total_blocks, p.doc_no)))
+    total = seen[0][1]
+    assert total > 0 and seen[0] == (0, total, 0)               # 시작 알림
+    assert [s[0] for s in seen[1:]] == list(range(1, total + 1))  # 블록마다 하나씩
+    assert seen[-1][2] == len(res) == 6
+
+
+def test_synthesize_progress(fg, users):
+    author, _ = users
+    fg.ingest([(p.name, p.read_bytes()) for p in SAMPLES], author.name)
+    fg.extract(author.name)
+    seen = []
+    run_id = fg.synthesize(author.name, SynthOptions(seed=3), on_progress=lambda p: seen.append((p.stage, p.done, p.total)))
+    synth = [s for s in seen if s[0] == "합성"]
+    check = [s for s in seen if s[0] == "점검"]
+    assert synth[0][1] == 0 and [s[1] for s in synth] == list(range(synth[0][2] + 1))
+    n_out = fg.store.one("SELECT COUNT(*) AS n FROM synth_claims WHERE run_id = ?", run_id)["n"]
+    assert check[0] == ("점검", 0, n_out) and check[-1] == ("점검", n_out, n_out)
+    assert seen.index(check[0]) > seen.index(synth[-1])   # 합성이 끝난 뒤 점검

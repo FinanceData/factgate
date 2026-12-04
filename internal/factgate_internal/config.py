@@ -48,6 +48,14 @@ class Settings:
         return self.home / "users.toml"
 
     @property
+    def llm_config_path(self) -> Path:
+        return self.home / "llm.json"
+
+    @property
+    def sessions_path(self) -> Path:
+        return self.home / "sessions.json"
+
+    @property
     def uploads_dir(self) -> Path:
         return self.home / "uploads"
 

@@ -97,3 +97,73 @@ def test_embedding_similarity_warns():
     llm = FakeLLM({"재식별 공격자": {"identifiable": False}}, embeddings=lambda t: [[1.0, 0.0], [0.99, 0.05]])
     r = outbound_check(oc, {oc.claim_id: row}, [], llm)
     assert r["status"] == "warn" and r["cosine"] > 0.92
+
+
+@pytest.mark.parametrize("raw,base", [
+    ("http://100.101.227.8:11434/v1/models", "http://100.101.227.8:11434/v1"),
+    ("http://localhost:11434", "http://localhost:11434/v1"),
+    ("http://localhost:11434/v1/", "http://localhost:11434/v1"),
+    ("", ""),
+])
+def test_normalize_base_url(raw, base):
+    from factgate_internal.llm import normalize_base_url
+    assert normalize_base_url(raw) == base
+
+
+def test_set_llm_saved_config(fg, users, monkeypatch):
+    for k in ("FACTGATE_LLM_URL", "FACTGATE_LLM_MODEL", "FACTGATE_LLM_ALLOWED_HOSTS"):
+        monkeypatch.delenv(k, raising=False)
+    author, sec = users
+    with pytest.raises(PermissionError):
+        fg.set_llm(author, "http://localhost:11434/v1", "m")
+    # 사설 IP가 아닌 VPN 대역은 보안 담당자가 허용해야만 저장된다(I2)
+    with pytest.raises(LLMConfigError):
+        fg.set_llm(sec, "http://100.101.227.8:11434/v1/models", "qwen")
+    assert not fg.s.llm_config_path.exists()
+    llm = fg.set_llm(sec, "http://100.101.227.8:11434/v1/models", "qwen", allowed_hosts=["100.101.227.8"])
+    assert llm.base_url == "http://100.101.227.8:11434/v1" and fg.llm is llm
+    # 다시 시작해도 저장한 설정을 쓴다(환경 변수보다 먼저)
+    monkeypatch.setenv("FACTGATE_LLM_URL", "http://localhost:1/v1")
+    monkeypatch.setenv("FACTGATE_LLM_MODEL", "env-model")
+    again = get_llm(fg.s.llm_config_path)
+    assert again.model == "qwen" and again.base_url.startswith("http://100.101.227.8")
+    # 끄면 환경 변수가 있어도 규칙 기반
+    assert fg.set_llm(sec, "", "") is None and get_llm(fg.s.llm_config_path) is None
+    assert [r["action"] for r in fg.audit_rows(2)] == ["llm_config", "llm_config"]
+
+
+def test_list_models(monkeypatch):
+    from factgate_internal import llm as m
+
+    class R:
+        def raise_for_status(self): pass
+        def json(self): return {"data": [{"id": "b"}, {"id": "a"}]}
+    monkeypatch.setattr(m.requests, "get", lambda url, timeout: R())
+    assert m.list_models("http://localhost:11434") == ["a", "b"]
+    with pytest.raises(LLMConfigError):
+        m.list_models("http://100.101.227.8:11434/v1")
+    assert m.list_models("http://100.101.227.8:11434/v1", ["100.101.227.8"]) == ["a", "b"]
+
+
+def test_post_retries_dropped_connection(monkeypatch):
+    from factgate_internal import llm as m
+    llm = LocalLLM("http://localhost:1/v1", "m")
+    monkeypatch.setattr(m.time, "sleep", lambda s: None)
+    calls = []
+
+    class R:
+        def raise_for_status(self): pass
+        def json(self): return {"ok": 1}
+
+    def post(*a, **k):
+        calls.append(1)
+        if len(calls) < 3:
+            raise m.requests.ConnectionError("Remote end closed connection without response")
+        return R()
+    monkeypatch.setattr(m.requests, "post", post)
+    assert llm._post("/x", {}) == {"ok": 1} and len(calls) == 3
+    calls.clear()
+    monkeypatch.setattr(m.requests, "post", lambda *a, **k: (calls.append(1), (_ for _ in ()).throw(m.requests.ConnectionError("x")))[1])
+    with pytest.raises(LLMError):
+        llm._post("/x", {})
+    assert len(calls) == 3   # 처음 + 재시도 2번

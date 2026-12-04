@@ -19,11 +19,11 @@ from .extract import extract_from_blocks
 from .gates import (batch_check, export_outbound, inbound_bundle_check, inbound_check, load_allowed_domains,
                     outbound_check)
 from .ingest import IngestError, ingest_bytes
-from .llm import LocalLLM, get_llm
+from .llm import LocalLLM, get_llm, llm_from_config, normalize_base_url
 from .models import Claim, FactPack, MappingRow, OutboundClaim, new_id
 from .store import Store, dumps, loads
 from .synthesize import SynthOptions, synthesize
-from .users import User
+from .users import User, set_password
 
 
 class WorkflowError(ValueError):
@@ -40,6 +40,34 @@ class IngestReport:
     table_blocks: int = 0
 
 
+@dataclass
+class Progress:
+    """주장 추출 진행 상황. done_blocks / total_blocks 가 전체 진행률."""
+    total_blocks: int
+    total_docs: int
+    done_blocks: int = 0
+    doc_no: int = 0
+    filename: str = ""
+    location: str = ""
+
+    @property
+    def ratio(self) -> float:
+        return self.done_blocks / self.total_blocks if self.total_blocks else 1.0
+
+
+@dataclass
+class StepProgress:
+    """합성·점검처럼 단계가 있는 작업의 진행 상황. 단계(stage)마다 done / total."""
+    stage: str
+    done: int
+    total: int
+    detail: str = ""
+
+    @property
+    def ratio(self) -> float:
+        return self.done / self.total if self.total else 1.0
+
+
 def _status_counts(results: list[dict]) -> dict:
     c = Counter(r["status"] for r in results)
     return {k: c.get(k, 0) for k in ("pass", "warn", "block")}
@@ -50,7 +78,7 @@ class FactGate:
         self.s = settings or Settings()
         self.s.ensure_dirs()
         self.store = Store(self.s.db_path)
-        self.llm = get_llm() if llm == "auto" else llm
+        self.llm = get_llm(self.s.llm_config_path) if llm == "auto" else llm
 
     # ---------------- 설정 파일 ----------------
 
@@ -93,16 +121,34 @@ class FactGate:
 
     # ---------------- ① 주장 추출 ----------------
 
-    def extract(self, actor: str, doc_ids: list[str] | None = None) -> dict:
-        """아직 주장을 뽑지 않은 문서에서 추출한다. 표 블록은 정형 데이터라 MVP에서는 건너뛴다."""
-        rows = self.store.all("SELECT doc_id FROM documents WHERE doc_id NOT IN (SELECT DISTINCT doc_id FROM claims)")
-        targets = [r["doc_id"] for r in rows if doc_ids is None or r["doc_id"] in doc_ids]
+    def extract(self, actor: str, doc_ids: list[str] | None = None, on_progress=None) -> dict:
+        """아직 주장을 뽑지 않은 문서에서 추출한다. 표 블록은 정형 데이터라 MVP에서는 건너뛴다.
+
+        on_progress(Progress)는 시작할 때와 블록 하나를 끝낼 때마다 불린다(화면 진행 표시용).
+        """
+        rows = self.store.all("SELECT doc_id, filename FROM documents "
+                              "WHERE doc_id NOT IN (SELECT DISTINCT doc_id FROM claims) ORDER BY rowid")
+        targets = [(r["doc_id"], r["filename"]) for r in rows if doc_ids is None or r["doc_id"] in doc_ids]
+        work = {doc_id: [(b["location"], b["text"]) for b in self.store.all(
+            "SELECT location, text FROM blocks WHERE doc_id = ? AND kind = 'text' ORDER BY idx", doc_id)]
+            for doc_id, _ in targets}
+        prog = Progress(total_blocks=sum(len(b) for b in work.values()), total_docs=len(targets))
+        if on_progress:
+            on_progress(prog)
         summary = {}
-        for doc_id in targets:
-            blocks = [(b["location"], b["text"]) for b in self.store.all(
-                "SELECT location, text FROM blocks WHERE doc_id = ? AND kind = 'text' ORDER BY idx", doc_id)]
+        for doc_no, (doc_id, filename) in enumerate(targets, 1):
+            blocks = work[doc_id]
+            prog.doc_no, prog.filename = doc_no, filename
+
+            def tick(location, prog=prog):
+                prog.done_blocks += 1
+                prog.location = location
+                if on_progress:
+                    on_progress(prog)
+
             fallbacks: list[str] = []
-            claims = extract_from_blocks(doc_id, blocks, self.llm, on_fallback=lambda loc, why: fallbacks.append(loc))
+            claims = extract_from_blocks(doc_id, blocks, self.llm, on_fallback=lambda loc, why: fallbacks.append(loc),
+                                         on_block=tick)
             with self.store.tx() as c:
                 c.executemany("INSERT INTO claims VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
                               [(x.claim_id, x.doc_id, x.location, x.text, x.kind, x.reason, x.method) for x in claims])
@@ -125,7 +171,12 @@ class FactGate:
 
     # ---------------- ② 합성 + 반출 게이트 점검 ----------------
 
-    def synthesize(self, actor: str, opts: SynthOptions | None = None, doc_ids: list[str] | None = None) -> str:
+    def synthesize(self, actor: str, opts: SynthOptions | None = None, doc_ids: list[str] | None = None,
+                   on_progress=None) -> str:
+        """외부 검증 가능 주장을 합성하고 반출 게이트 자동 점검까지 한다.
+
+        on_progress(StepProgress)는 단계 '합성'(원 주장마다)과 '점검'(미끼 포함 반출 후보마다)에서 불린다.
+        """
         opts = opts or SynthOptions(decoy_ratio=self.s.decoy_ratio)
         rows = self.store.all("SELECT * FROM claims WHERE kind = 'external' "
                               "AND claim_id NOT IN (SELECT source_claim_id FROM mapping) ORDER BY rowid")
@@ -134,9 +185,21 @@ class FactGate:
         if not claims:
             raise WorkflowError("합성할 외부 검증 가능 주장이 없습니다 (추출을 먼저 하거나, 이미 모두 합성됨)")
         terms = self.sensitive_terms()
-        res = synthesize(claims, terms, self.decoy_pool(), opts, self.llm)
+        report = on_progress or (lambda p: None)
+        done = [0]
+        report(StepProgress("합성", 0, len(claims)))
+
+        def claim_done(c):
+            done[0] += 1
+            report(StepProgress("합성", done[0], len(claims), c.location))
+
+        res = synthesize(claims, terms, self.decoy_pool(), opts, self.llm, on_claim=claim_done)
         mp = {m.out_claim_id: m for m in res.mapping}
-        checks = [outbound_check(o, mp, terms, self.llm, self.s.sim_jaccard, self.s.sim_cosine) for o in res.outbound]
+        checks = []
+        report(StepProgress("점검", 0, len(res.outbound)))
+        for i, o in enumerate(res.outbound, 1):
+            checks.append(outbound_check(o, mp, terms, self.llm, self.s.sim_jaccard, self.s.sim_cosine))
+            report(StepProgress("점검", i, len(res.outbound)))
         batch = batch_check(res.outbound, res.mapping, opts.decoy_ratio, self.s.max_claims_per_bundle)
         run_id = new_id("run")
         now = now_iso()
@@ -322,6 +385,71 @@ class FactGate:
             audit.append(c, actor, "sensitive_terms_update",
                          {"count": len(terms), "sha256": hashlib.sha256("\n".join(terms).encode()).hexdigest()})
         return len(terms)
+
+    # ---------------- 로컬 LLM 연결 ----------------
+
+    def set_llm(self, actor: User, url: str, model: str, embed_model: str | None = None,
+                allowed_hosts: list[str] | None = None) -> LocalLLM | None:
+        """화면에서 고른 로컬 LLM 연결을 llm.json에 저장하고 바로 쓴다. url이나 model이 비면 LLM을 끈다.
+
+        LLM에는 원문 문서가 그대로 들어가므로 보안 담당자만 바꿀 수 있고, 주소는 망 안 주소 검사(I2)를 거친다.
+        """
+        if actor.role != "security":
+            raise PermissionError("로컬 LLM 연결은 보안 담당자(security)만 바꿀 수 있습니다")
+        cfg = {"url": normalize_base_url(url) if url else "", "model": (model or "").strip(),
+               "embed_model": (embed_model or "").strip(),
+               "allowed_hosts": sorted({h.strip().lower() for h in allowed_hosts or [] if h.strip()})}
+        llm = llm_from_config(cfg)  # 망 밖 주소면 여기서 LLMConfigError, 저장하지 않는다
+        self.s.home.mkdir(parents=True, exist_ok=True)
+        self.s.llm_config_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding="utf-8")
+        with self.store.tx() as c:
+            audit.append(c, actor.name, "llm_config", {k: cfg[k] for k in ("url", "model", "embed_model", "allowed_hosts")})
+        self.llm = llm
+        return llm
+
+    # ---------------- 사용자 ----------------
+
+    def reset_password(self, actor: User | None, name: str, password: str, actor_name: str | None = None) -> User:
+        """비밀번호 초기화. 화면에서는 보안 담당자(actor)만 할 수 있다.
+
+        CLI처럼 작업 폴더에 직접 접근하는 관리자는 actor=None, actor_name으로 부른다.
+        그 사용자의 로그인 유지 토큰은 모두 무효가 되고, 감사 로그에는 비밀번호 없이 누가 누구를 초기화했는지만 남는다.
+        """
+        from . import sessions
+        if actor is not None and actor.role != "security":
+            raise PermissionError("비밀번호 초기화는 보안 담당자(security)만 할 수 있습니다")
+        user = set_password(self.s.users_path, name, password)
+        ended = sessions.revoke_user(self.s.sessions_path, name)
+        with self.store.tx() as c:
+            audit.append(c, actor.name if actor else (actor_name or "cli"), "password_reset",
+                         {"user": name, "sessions_ended": ended})
+        return user
+
+    # ---------------- 초기화 ----------------
+
+    # 외래 키 순서(참조하는 쪽부터). 감사 로그·사용자·설정 파일은 지우지 않는다.
+    RESET_TABLES = ("findings", "factpacks", "bundles", "approvals", "gate_results", "mapping",
+                    "synth_claims", "synth_runs", "claims", "blocks", "documents")
+
+    def reset_documents(self, actor: User) -> dict:
+        """가져온 문서와 거기서 나온 주장·합성·승인·묶음·팩트 팩·대조 결과를 모두 지운다.
+
+        올린 원본 파일(uploads)과 반출·반입 묶음 파일(outbox·inbox)도 지운다. 감사 로그는 남기고,
+        초기화했다는 기록(지운 건수)을 한 줄 덧붙인다.
+        """
+        if actor.role != "security":
+            raise PermissionError("초기화는 보안 담당자(security)만 할 수 있습니다")
+        files = [p for d in (self.s.uploads_dir, self.s.outbox_dir, self.s.inbox_dir) for p in d.glob("*") if p.is_file()]
+        with self.store.tx() as c:
+            counts = {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in self.RESET_TABLES}
+            for t in self.RESET_TABLES:
+                c.execute(f"DELETE FROM {t}")
+            counts["files"] = len(files)
+            audit.append(c, actor.name, "reset_documents", counts)
+        # DB 기록이 확정된 뒤에 파일을 지운다(트랜잭션이 실패하면 파일도 남는다)
+        for p in files:
+            p.unlink(missing_ok=True)
+        return counts
 
     # ---------------- 감사 ----------------
 

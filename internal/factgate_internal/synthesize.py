@@ -164,8 +164,11 @@ def decompose(text: str, llm: LocalLLM | None, notes: list[str] | None = None) -
 
 
 def synthesize(claims: list[Claim], sensitive_terms: list[str], decoy_pool: list[str],
-               opts: SynthOptions | None = None, llm: LocalLLM | None = None) -> SynthResult:
-    """외부 검증 가능 주장만 합성하고, 미끼를 섞어 순서를 뒤섞는다."""
+               opts: SynthOptions | None = None, llm: LocalLLM | None = None, on_claim=None) -> SynthResult:
+    """외부 검증 가능 주장만 합성하고, 미끼를 섞어 순서를 뒤섞는다.
+
+    on_claim(claim)은 주장 하나를 합성할 때마다 불린다(진행 표시용).
+    """
     opts = opts or SynthOptions()
     rng = random.Random(opts.seed)
     batch = new_id("batch")
@@ -183,6 +186,8 @@ def synthesize(claims: list[Claim], sensitive_terms: list[str], decoy_pool: list
             ch = changes + (["L4 질의 분해"] if len(parts) > 1 else [])
             outbound.append(oc)
             mapping.append(MappingRow(oc.claim_id, c.doc_id, c.claim_id, c.text, part, lv, ch))
+        if on_claim:
+            on_claim(c)
     n_decoy = min(len(decoy_pool), round(len(outbound) * opts.decoy_ratio))
     if outbound and n_decoy < round(len(outbound) * opts.decoy_ratio):
         notes.append(f"미끼 목록이 부족해 {n_decoy}개만 섞음 (설정 비율 {opts.decoy_ratio})")

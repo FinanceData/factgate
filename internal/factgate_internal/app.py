@@ -6,17 +6,22 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
+from urllib.parse import urlparse
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
+
+from factgate_internal import sessions
 
 from factgate_internal.config import PACKAGE_ROOT, Settings
 from factgate_internal.contracts import ContractError
-from factgate_internal.llm import LLMConfigError
+from factgate_internal.llm import LLMConfigError, LLMError, is_internal_host, list_models, normalize_base_url
 from factgate_internal.store import loads
 from factgate_internal.synthesize import SynthOptions
-from factgate_internal.users import AuthError, add_user, authenticate, has_users
+from factgate_internal.users import AuthError, add_user, authenticate, has_users, list_users
 from factgate_internal.workflow import FactGate, WorkflowError
 
 st.set_page_config(page_title="FactGate Internal", layout="wide")
@@ -25,18 +30,38 @@ ERRORS = (WorkflowError, ContractError, PermissionError, ValueError)
 
 
 @st.cache_resource
-def get_factgate() -> FactGate:
-    return FactGate(Settings())
+def get_factgate() -> tuple[FactGate, str | None]:
+    """저장된 LLM 설정이 잘못돼도 화면은 열어 두고(규칙 기반), 보안 담당자가 화면에서 고칠 수 있게 한다."""
+    try:
+        return FactGate(Settings()), None
+    except LLMConfigError as e:
+        return FactGate(Settings(), llm=None), str(e)
 
 
-try:
-    fg = get_factgate()
-except LLMConfigError as e:
-    st.error(f"로컬 LLM 설정 오류: {e}")
-    st.stop()
+fg, llm_config_error = get_factgate()
 
 # ---------------- 로그인 ----------------
+# 새로고침하면 세션 상태가 비므로, 로그인할 때 넣어 둔 쿠키의 토큰으로 사용자를 다시 찾는다.
+# 같은 PC에서 포트를 달리해 여러 개를 띄워도 섞이지 않게 쿠키 이름에 포트를 넣는다.
+# 로컬 LLM 연결 화면의 기본 주소(사내 Ollama). FACTGATE_LLM_URL이 있으면 그것을 쓴다.
+DEFAULT_LLM_URL = os.environ.get("FACTGATE_LLM_URL") or "http://100.101.227.8:11434/v1"
+COOKIE = f"factgate_session_{st.get_option('server.port')}"
+
+
+def set_cookie(token: str | None) -> None:
+    """쿠키는 브라우저에서만 쓸 수 있어 높이 0인 컴포넌트의 스크립트로 부모 문서에 쓴다."""
+    value, age = (token, int(sessions.session_hours() * 3600)) if token else ("", 0)
+    components.html(f"<script>window.parent.document.cookie = "
+                    f"'{COOKIE}={value}; Max-Age={age}; Path=/; SameSite=Strict';</script>", height=0)
+
+
+if "user" not in ss:
+    if restored := sessions.resolve(fg.s.sessions_path, fg.s.users_path, st.context.cookies.get(COOKIE)):
+        ss.user, ss.token = restored, st.context.cookies.get(COOKIE)
+
 with st.sidebar:
+    if "cookie_to_set" in ss:
+        set_cookie(ss.pop("cookie_to_set"))
     st.subheader("FactGate Internal")
     st.caption(f"작업 폴더: `{fg.s.home}`")
     if "user" not in ss:
@@ -45,7 +70,7 @@ with st.sidebar:
             st.info("처음 실행입니다. 보안 담당자 계정을 만드세요.")
             with st.form("first_user"):
                 name = st.text_input("이름")
-                pw = st.text_input("비밀번호 (8자 이상)", type="password")
+                pw = st.text_input("비밀번호", type="password")
                 pw2 = st.text_input("비밀번호 확인", type="password")
                 if st.form_submit_button("계정 만들기"):
                     if pw != pw2:
@@ -56,6 +81,7 @@ with st.sidebar:
                         try:
                             fg.s.ensure_dirs()
                             ss.user = add_user(fg.s.users_path, name.strip(), "security", pw)
+                            ss.token = ss.cookie_to_set = sessions.create(fg.s.sessions_path, ss.user)
                             st.rerun()
                         except ValueError as e:
                             st.error(str(e))
@@ -66,6 +92,7 @@ with st.sidebar:
             if st.form_submit_button("로그인"):
                 try:
                     ss.user = authenticate(fg.s.users_path, name, pw)
+                    ss.token = ss.cookie_to_set = sessions.create(fg.s.sessions_path, ss.user)
                     st.rerun()
                 except AuthError as e:
                     st.error(str(e))
@@ -73,27 +100,99 @@ with st.sidebar:
     user = ss.user
     st.write(f"**{user.name}** · {'보안 담당자' if user.role == 'security' else '작성자'}")
     if st.button("로그아웃"):
+        sessions.revoke(fg.s.sessions_path, ss.pop("token", None))
         del ss.user
+        ss.cookie_to_set = None  # 토큰은 이미 무효. 브라우저의 쿠키는 다음 실행에서 지운다
         st.rerun()
     if user.role == "security":
         with st.expander("사용자 추가"):
             with st.form("add_user", clear_on_submit=True):
                 nu = st.text_input("이름")
                 nr = st.selectbox("역할", ["author", "security"], format_func=lambda r: "작성자" if r == "author" else "보안 담당자")
-                npw = st.text_input("비밀번호 (8자 이상)", type="password")
+                npw = st.text_input("비밀번호", type="password")
                 if st.form_submit_button("추가"):
                     try:
                         added = add_user(fg.s.users_path, nu.strip(), nr, npw)
                         st.success(f"{added.name} 추가됨")
                     except ValueError as e:
                         st.error(str(e))
+        with st.expander("비밀번호 초기화"):
+            with st.form("reset_pw", clear_on_submit=True):
+                names = [u.name for u in list_users(fg.s.users_path)]
+                who = st.selectbox("사용자", names)
+                rpw = st.text_input("새 비밀번호", type="password")
+                rpw2 = st.text_input("새 비밀번호 확인", type="password")
+                if st.form_submit_button("초기화"):
+                    if rpw != rpw2:
+                        st.error("비밀번호가 서로 다릅니다")
+                    else:
+                        try:
+                            fg.reset_password(user, who, rpw)
+                            st.success(f"{who}의 비밀번호를 바꿨습니다. 그 사용자의 로그인 유지는 끊겼습니다")
+                        except (ValueError, PermissionError) as e:
+                            st.error(str(e))
     st.divider()
+    if llm_config_error and fg.llm is None:
+        st.error(f"로컬 LLM 설정 오류: {llm_config_error}")
     if fg.llm:
         stt = fg.llm.status()
         st.write("로컬 LLM:", f"`{fg.llm.model}`", "✅" if stt["ok"] else "⚠️ 연결 안 됨")
+        st.caption(fg.llm.base_url)
         st.write("임베딩:", f"`{fg.llm.embed_model}`" if fg.llm.embed_model else "없음")
     else:
         st.write("로컬 LLM: 없음 (규칙 기반 데모 모드)")
+    if user.role == "security":
+        def keep_open():
+            ss.llm_cfg_open = True
+
+        # 입력할 때마다 화면이 다시 그려지며 접히지 않게, 설정 중에는 펼친 채로 둔다
+        with st.expander("로컬 LLM 연결", expanded=ss.get("llm_cfg_open", False)):
+            # Ollama·vLLM·LM Studio 등 OpenAI 호환 서버. 원문이 LLM으로 가므로 망 안 주소만 쓴다(I2).
+            saved = {}
+            if fg.s.llm_config_path.exists():
+                saved = json.loads(fg.s.llm_config_path.read_text(encoding="utf-8"))
+            url = st.text_input("서버 주소", value=fg.llm.base_url if fg.llm else saved.get("url") or DEFAULT_LLM_URL,
+                                help=f"예: {DEFAULT_LLM_URL} (Ollama). …/v1/models 를 붙여 넣어도 됩니다",
+                                on_change=keep_open)
+            base = normalize_base_url(url)
+            host = (urlparse(base).hostname or "").lower()
+            allowed = set(saved.get("allowed_hosts", []))
+            needs_ok = bool(host) and not is_internal_host(host, list(allowed))
+            if needs_ok:
+                st.warning(f"`{host}`는 사설·루프백 주소가 아닙니다. 원문 문서가 이 서버로 갑니다. "
+                           "VPN 대역(예: Tailscale 100.x)처럼 망 안 주소가 맞을 때만 허용하세요.")
+                if st.checkbox(f"`{host}`가 망 안 주소임을 확인하고 허용합니다", key="llm_host_ok", on_change=keep_open):
+                    allowed.add(host)
+            if st.button("모델 목록 불러오기", disabled=not base, on_click=keep_open):
+                try:
+                    ss.llm_models = (base, list_models(base, list(allowed)))
+                    if not ss.llm_models[1]:
+                        st.warning("서버에 모델이 없습니다")
+                except (LLMConfigError, LLMError) as e:
+                    ss.pop("llm_models", None)
+                    st.error(str(e))
+            models = ss.llm_models[1] if ss.get("llm_models") and ss.llm_models[0] == base else []
+            if models:
+                cur = fg.llm.model if fg.llm and fg.llm.model in models else models[0]
+                model = st.selectbox("채팅 모델", models, index=models.index(cur), on_change=keep_open)
+                emb_opts = ["(없음)"] + models
+                cur_e = fg.llm.embed_model if fg.llm and fg.llm.embed_model in models else "(없음)"
+                embed = st.selectbox("임베딩 모델 (원문 유사도 점검용, 선택)", emb_opts, index=emb_opts.index(cur_e),
+                                     on_change=keep_open)
+                if st.button("저장하고 연결", type="primary"):
+                    try:
+                        fg.set_llm(user, base, model, "" if embed == "(없음)" else embed, sorted(allowed))
+                        ss.pop("llm_models", None)
+                        ss.llm_cfg_open = False
+                        st.rerun()
+                    except (LLMConfigError, PermissionError) as e:
+                        st.error(str(e))
+            else:
+                st.caption("주소를 넣고 모델 목록을 불러오면 모델을 고를 수 있습니다.")
+            if fg.llm and st.button("LLM 사용 안 함 (규칙 기반)"):
+                fg.set_llm(user, "", "")
+                ss.llm_cfg_open = False
+                st.rerun()
 
 is_security = user.role == "security"
 st.title("FactGate Internal")
@@ -116,10 +215,45 @@ with t1:
     docs = pd.DataFrame([dict(r) for r in fg.store.all("SELECT doc_id, filename, fmt, n_text_blocks, n_table_blocks, "
                                                          "uploaded_by, uploaded_at FROM documents")])
     if not docs.empty:
+        with st.expander("가져온 문서 모두 초기화"):
+            st.warning("가져온 문서와 거기서 나온 주장·합성 회차·승인·반출/반입 묶음·대조 결과를 모두 지웁니다. "
+                       "올린 원본 파일과 outbox·inbox의 묶음 파일도 지웁니다. 되돌릴 수 없습니다. "
+                       "감사 로그·사용자·민감어 사전은 그대로 남습니다.")
+            sure = st.checkbox(f"문서 {len(docs)}건과 관련 기록을 모두 지우는 데 동의합니다", key="reset_ack")
+            if st.button("모두 초기화", type="primary", disabled=not (is_security and sure)):
+                try:
+                    n = fg.reset_documents(user)
+                    for k in ("run_id", "ap_out", "out_bundles", "reset_ack"):
+                        ss.pop(k, None)
+                    ss.reset_msg = f"초기화했습니다: 문서 {n['documents']}건, 주장 {n['claims']}건, 파일 {n['files']}개"
+                    st.rerun()
+                except ERRORS as e:
+                    st.error(str(e))
+            if not is_security:
+                st.info("초기화는 보안 담당자만 할 수 있습니다.")
+    if msg := ss.pop("reset_msg", None):
+        st.success(msg)
+    if not docs.empty:
         st.dataframe(docs, hide_index=True, width="stretch")
         if st.button("주장 추출 (아직 추출하지 않은 문서)", type="primary"):
-            res = fg.extract(user.name)
-            st.success(f"{len(res)}개 문서에서 추출" if res else "새로 추출할 문서가 없습니다")
+            how = f"로컬 LLM `{fg.llm.model}`" if fg.llm else "규칙 기반"
+            bar = st.progress(0.0, text=f"주장 추출 준비 중… ({how})")
+
+            def show_progress(p):
+                if not p.total_blocks:
+                    return
+                where = f" · 문서 {p.doc_no}/{p.total_docs} `{p.filename}` {p.location}" if p.doc_no else ""
+                bar.progress(p.ratio, text=f"주장 추출 {p.done_blocks}/{p.total_blocks} 블록 ({how}){where}")
+
+            res = fg.extract(user.name, on_progress=show_progress)
+            bar.empty()
+            if res:
+                n_claims = sum(v["claims"] for v in res.values())
+                n_fb = sum(v["llm_fallback_blocks"] for v in res.values())
+                st.success(f"{len(res)}개 문서에서 주장 {n_claims}개 추출"
+                           + (f" (LLM 실패로 규칙 기반 처리한 블록 {n_fb}개)" if n_fb else ""))
+            else:
+                st.info("새로 추출할 문서가 없습니다")
     rows = fg.store.all("SELECT c.claim_id, d.filename, c.location, c.kind, c.method, c.text, c.reason, "
                         "(SELECT 1 FROM mapping m WHERE m.source_claim_id = c.claim_id) AS used "
                         "FROM claims c JOIN documents d USING (doc_id) ORDER BY c.rowid")
@@ -157,9 +291,21 @@ with t2:
         rangeize = c.checkbox("건수·인원 범위화 (L2)")
         decomp = d.checkbox("질의 분해 (L4, LLM 필요)", disabled=fg.llm is None)
         if st.form_submit_button("합성하고 점검", type="primary"):
+            how = f"로컬 LLM `{fg.llm.model}`" if fg.llm else "규칙 기반"
+            bar = st.progress(0.0, text=f"합성 준비 중… ({how})")
+            # 합성(원 주장마다: L3 일반화, L4 분해) → 점검(미끼 포함 반출 후보마다: 레드팀, 임베딩 유사도)
+            steps = {"합성": "① 합성", "점검": "② 자동 점검"}
+
+            def show_progress(p):
+                where = f" · {p.detail}" if p.detail else ""
+                bar.progress(p.ratio, text=f"{steps.get(p.stage, p.stage)} {p.done}/{p.total} ({how}){where}")
+
             try:
-                ss.run_id = fg.synthesize(user.name, SynthOptions(ratio, perturb, rangeize, decomp))
+                ss.run_id = fg.synthesize(user.name, SynthOptions(ratio, perturb, rangeize, decomp),
+                                          on_progress=show_progress)
+                bar.empty()
             except ERRORS as e:
+                bar.empty()
                 st.error(str(e))
     runs = [r["run_id"] for r in fg.store.all("SELECT run_id FROM synth_runs ORDER BY created_at DESC")]
     if runs:
