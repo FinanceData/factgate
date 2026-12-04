@@ -96,11 +96,11 @@ def build_outbound(claims: list[Claim], sensitive_terms: list[str], decoy_pool: 
         if c.kind != "external":
             continue
         text, level, changes = generalize(c, sensitive_terms, llm, perturb, rng)
-        oc = OutboundClaim(new_id("q"), text, batch_id=batch)
+        oc = OutboundClaim(new_id("c"), text, batch_id=batch)
         outbound.append(oc)
         mapping.append(MappingRow(oc.claim_id, c.doc_id, c.claim_id, c.text, text, level, changes))
     n_decoy = min(len(decoy_pool), round(len(outbound) * decoy_ratio))
     for d in rng.sample(decoy_pool, n_decoy):
-        outbound.append(OutboundClaim(new_id("q"), d, is_decoy=True, batch_id=batch))
+        outbound.append(OutboundClaim(new_id("c"), d, is_decoy=True, batch_id=batch))
     rng.shuffle(outbound)
     return outbound, mapping

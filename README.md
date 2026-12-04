@@ -2,7 +2,13 @@
 
 **망분리 환경용 외부 지식 반입 파이프라인.** 실제 문서는 망 안에 두고, 로컬 LLM이 만든 *합성 주장*만 밖으로 보내 외부에서 검증받은 뒤, 그 검증에 쓰인 *근거(팩트 팩)*만 다시 들여와 실제 문서를 점검합니다.
 
-> 현재 단계: **PRD 작성 완료, 구현 전 (MVP 설계)**. 요구사항 전체는 [`docs/PRD.md`](docs/PRD.md)에 있습니다.
+> 현재 단계: **M0 완료**. 데이터 계약(파이썬·TS)을 만들고 프로토타입을 내부 도구로 이식했습니다. 다음은 M1(내부 도구 반출 측)입니다. 요구사항 전체는 [`docs/PRD.md`](docs/PRD.md)에 있습니다.
+
+```bash
+pip install -e "internal[dev]"
+factgate-internal demo          # 샘플 6건을 반출 → 모의 수집 → 반입 → 대조까지 한 번에
+streamlit run internal/app.py   # 4단계 승인 화면
+```
 
 <p align="center">
   <img src="docs/assets/architecture.svg" alt="FactGate 아키텍처: 망 안(FactGate Internal) ① 수집·추출 → ② 합성 → ③ 반출 게이트 → 망연계 → 망 밖(FactGate External) ④ 묶음 검증·근거 수집·팩트 팩 생성 → 망연계 → ⑤ 반입 게이트 → ⑥ 내부 적용 → ⑦ 검토 뷰어" width="100%">
@@ -129,7 +135,7 @@ L1 고유명사 제거  →  L2 수치 범위화·교란  →  L3 일반 주장�
 
 ---
 
-## 저장소 구조 (계획)
+## 저장소 구조
 
 ```
 factgate/
@@ -138,10 +144,12 @@ factgate/
 │   ├── PRD.md                  # 구현 요구사항
 │   ├── architecture.html       # 인포그래픽 (Vercel /architecture로도 제공)
 │   └── assets/architecture.svg # 이 README의 구성도
-├── contracts/                  # 두 도구가 공유하는 JSON Schema + 예시 + 정규화 해시
-├── internal/                   # FactGate Internal — 망 안, Python
-└── external/                   # FactGate External — 망 밖, Next.js → Vercel
+├── contracts/                  # 두 도구가 공유하는 JSON Schema + 예시 + 정규화 해시 (Python·TS)
+├── internal/                   # FactGate Internal — 망 안, Python (프로토타입 이식 완료)
+└── external/                   # FactGate External — 망 밖, Next.js → Vercel (M2 예정)
 ```
+
+각 폴더의 README: [contracts](contracts/README.md) · [internal](internal/README.md) · [external](external/README.md)
 
 ## 배포 개요
 

@@ -73,9 +73,9 @@ def extract_claims(doc_id: str, text: str, llm: LocalLLM | None = None) -> list[
     if llm is not None:
         data = llm.chat_json(EXTRACT_SYSTEM, text)
         for i, c in enumerate(data.get("claims", [])):
-            claims.append(Claim(new_id("c"), doc_id, i, c["text"], c.get("kind", "internal"), c.get("reason", "")))
+            claims.append(Claim(new_id("s"), doc_id, i, c["text"], c.get("kind", "internal"), c.get("reason", "")))
         return claims
     for i, s in enumerate(split_sentences(text)):
         kind, t, reason = _rule_classify(s)
-        claims.append(Claim(new_id("c"), doc_id, i, t if kind == "external" else s, kind, reason))
+        claims.append(Claim(new_id("s"), doc_id, i, t if kind == "external" else s, kind, reason))
     return claims

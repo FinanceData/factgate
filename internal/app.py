@@ -1,4 +1,4 @@
-"""팩트 팩 MVP 화면.  실행: streamlit run app.py
+"""FactGate Internal 화면 (프로토타입에서 이식).  실행: streamlit run app.py
 
 실제 운영에서는 1·2·4단계 화면을 망 안에, 3단계를 망 밖 PC에 둔다.
 이 데모는 한 화면에서 네 단계를 순서대로 보여준다.
@@ -16,17 +16,18 @@ import streamlit as st
 from factgate_internal.apply import apply_factpacks, report_markdown
 from factgate_internal.collector import LinerCollector, MockCollector, collect
 from factgate_internal.extract import extract_claims
-from factgate_internal.gates import export_outbound, inbound_check, outbound_check
+from factgate_internal.contracts import ContractError
+from factgate_internal.gates import export_outbound, export_record, inbound_bundle_check, inbound_check, outbound_check
 from factgate_internal.llm import get_llm
 from factgate_internal.models import FactPack
 from factgate_internal.synthesize import build_outbound, load_decoys, load_terms
 
 DATA = Path(__file__).parent / "data"
 CONFIG = Path(__file__).parent / "config"
-st.set_page_config(page_title="팩트 팩 MVP", layout="wide")
+st.set_page_config(page_title="FactGate Internal", layout="wide")
 ss = st.session_state
 
-st.title("팩트 팩 MVP")
+st.title("FactGate Internal")
 st.caption("실제 문서는 내보내지 않고, 외부에서 검증된 근거만 망 안으로 들여온다")
 
 llm = get_llm()
@@ -51,7 +52,7 @@ with step1:
             {p.stem: p.read_text(encoding="utf-8") for p in sorted((DATA / "sample_docs").glob("*.txt"))}
         ss.docs = docs
         ss.claims = [c for d, t in docs.items() for c in extract_claims(d, t, llm)]
-        for k in ("outbound", "reviews", "bundle", "packs", "findings"):
+        for k in ("outbound", "reviews", "bundle", "fp_bundle", "findings"):
             ss.pop(k, None)
     if "claims" in ss:
         df = pd.DataFrame([asdict(c) for c in ss.claims])[["doc_id", "kind", "text", "reason"]]
@@ -90,7 +91,11 @@ with step2:
             c1, c2 = st.columns(2)
             c1.metric("승인된 반출 주장", len(approved))
             if c2.button("승인하고 반출 묶음 만들기"):
-                ss.bundle = export_outbound(ss.outbound, approved)
+                try:
+                    ss.bundle = export_outbound(ss.outbound, approved)
+                    ss.exports = ss.get("exports", []) + [export_record(ss.bundle)]
+                except (ValueError, ContractError) as e:
+                    st.error(str(e))
             if "bundle" in ss:
                 st.success(f"반출 묶음 {len(ss.bundle['claims'])}개. 원문·미끼 여부·대응표는 들어 있지 않습니다.")
                 st.download_button("outbound_bundle.json 받기", json.dumps(ss.bundle, ensure_ascii=False, indent=2),
@@ -109,28 +114,31 @@ with step3:
         try:
             col = MockCollector(str(DATA / "mock_liner_responses.json")) if use_mock else LinerCollector(api_key)
             with st.spinner(f"{col.name}로 {len(bundle['claims'])}개 주장 검증 중 (실제 API는 건당 약 30초)"):
-                ss.packs = [p.to_dict() for p in collect(bundle, col)]
+                ss.fp_bundle = collect(bundle, col)
         except Exception as e:  # noqa: BLE001
             st.error(f"수집 실패: {e}")
-    if "packs" in ss:
-        for p in ss.packs:
+    if "fp_bundle" in ss:
+        for p in ss.fp_bundle["packs"]:
             with st.expander(f"{p['claim_text'][:60]}  ·  근거 {len(p['evidence'])}개"):
                 st.write(p["answer"])
                 for e in p["evidence"]:
                     st.markdown(f"- [{e['num']}] {e['content']}  \n  [{e['source_title'] or e['source_url']}]({e['source_url']})")
                 st.caption(f"태그 {', '.join(p['tags'])} · 수집 {p['collected_at']} · 만료 {p['expires_at']}")
-        st.download_button("factpacks.json 받기", json.dumps({"format": "factpack/v1", "packs": ss.packs}, ensure_ascii=False, indent=2),
+        st.download_button("factpacks.json 받기", json.dumps(ss.fp_bundle, ensure_ascii=False, indent=2),
                            "factpacks.json", "application/json")
 
 # ---------------- 4 ----------------
 with step4:
     st.markdown("**밖 → 망 안.** 반입 점검 후 승인한 팩트 팩만 들여와 대응표로 원문에 다시 연결하고 실제 문서와 대조한다.")
     up = st.file_uploader("팩트 팩 올리기 (없으면 3단계 결과 사용)", type=["json"], key="packs_up")
-    packs = json.load(up)["packs"] if up else ss.get("packs")
-    if not packs or "mapping" not in ss:
+    fp_bundle = json.load(up) if up else ss.get("fp_bundle")
+    if not fp_bundle or "mapping" not in ss:
         st.info("2·3단계를 먼저 진행하세요. (대응표는 2단계를 진행한 망 안 화면에만 있습니다)")
+    elif (bundle_errors := inbound_bundle_check(fp_bundle, ss.get("exports", []))[0]):
+        st.error("팩트 팩 묶음을 거부했습니다: " + "; ".join(bundle_errors))
     else:
-        known = {o.claim_id for o in ss.outbound}
+        _, known = inbound_bundle_check(fp_bundle, ss.get("exports", []))
+        packs = fp_bundle["packs"]
         rev = [inbound_check(p, known) for p in packs]
         rdf = pd.DataFrame([{"승인": r["status"] != "block", "상태": r["status"],
                              "점검": "; ".join(r["blocks"] + r["warns"]) or "-", "id": r["pack_id"]} for r in rev])

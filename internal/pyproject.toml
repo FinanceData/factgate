@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "factgate-internal"
+version = "0.1.0"
+description = "FactGate Internal: 망 안에서 합성 주장을 만들고 반출·반입 게이트와 내부 적용을 맡는 도구"
+requires-python = ">=3.11"
+dependencies = [
+  "requests>=2.31",
+  "jsonschema>=4.21",
+  "streamlit>=1.40",
+  "pandas>=2.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+factgate-internal = "factgate_internal.pipeline:main"
+
+[tool.setuptools.packages.find]
+include = ["factgate_internal*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -296,7 +296,7 @@ factgate-internal demo                                      # 샘플 6건, 모�
 | EX-1 | 묶음 업로드·검증 | `outbound_bundle.json`을 올리면 브라우저와 서버 양쪽에서 스키마와 `manifest.sha256`을 검증한다. 허용 외 필드가 있으면 거부한다 | `doc_id` 필드를 넣은 묶음이 거부됨 | P0 |
 | EX-2 | 실행 전 미리보기 | 주장 수, 예상 소요 시간(주장당 중간값 30초 ÷ 동시성), 예상 비용(호출 1천 건당 약 $3)을 보여준다 | 묶음 상한(기본 200건)을 넘으면 실행 버튼 비활성 | P0 |
 | EX-3 (F7) | 근거 수집 | 브라우저가 주장마다 `POST /api/collect`를 한 번씩 호출한다(동시성 기본 3). 서버 함수는 수집기를 한 번 호출하고 결과를 돌려준다. 재시도는 브라우저가 `retryable` 오류에 한해 최대 2회, 지수 백오프로 한다 | 한 주장이 실패해도 나머지는 계속 진행되고 실패 목록이 표시됨 | P0 |
-| EX-4 (F8) | 팩트 팩 생성 | 응답의 답변, 근거 지문(`chunks` / `referenceChunks`), 출처(`references`: 제목·URL·발행일·검색어)를 `claim_id`에 묶고, 자동 주제 태그, 수집일, 유효기간(기본 90일), 응답 원본 SHA-256을 붙인다. 빈 값은 "미상"으로 둔다 | T1 모의 응답에서 근거·출처·날짜가 채워진 팩이 생성됨 | P0 |
+| EX-4 (F8) | 팩트 팩 생성 | 응답의 답변, 근거 지문(`chunks` / `referenceChunks`), 출처(`references`: 제목·URL·발행일·검색어)를 `claim_id`에 묶고, 자동 주제 태그, 수집일, 유효기간(기본 90일), 응답 원본 SHA-256을 붙인다. 모르는 값은 빈 문자열로 두고 화면에 "미상"으로 표시한다 | T1 모의 응답에서 근거·출처·날짜가 채워진 팩이 생성됨 | P0 |
 | EX-5 | 묶음 완성·다운로드 | 모든 팩을 모아 `POST /api/finalize`로 정규화 해시와 메타데이터를 붙인 `factpacks.json`을 만들고 내려받는다. 응답 원본은 별도 `raw_responses.zip`으로 선택 다운로드한다 | 내부 도구 반입 게이트가 그대로 받아들임 | P0 |
 | EX-6 | 모의 모드 | `LINER_API_KEY`가 없거나 `FACTGATE_COLLECTOR=mock`이면 내장 모의 응답(T1~T6)으로 동작하고, 화면 상단에 "모의 모드"를 표시한다 | Vercel 미리보기 배포에서 키 없이 끝까지 동작 | P0 |
 | EX-7 | 접근 제어 | `FACTGATE_ACCESS_TOKEN`이 설정되면 미들웨어가 모든 경로에 Basic 인증을 요구한다. Vercel Deployment Protection과 함께 쓸 수 있다 | 토큰 없이 `/api/collect` 호출 시 401 | P0 |
@@ -330,7 +330,7 @@ export function toFactPack(claim: OutboundClaim, raw: RawResponse, collector: st
 - 프롬프트: "다음 주장이 사실인지 공개 자료로 확인하고, 틀렸다면 올바른 사실과 근거를 제시하라: {합성 주장}"
 - 오류: HTTP 429, 500, `retryable: true`인 502, 본문 안의 `data-error`(`retryable` 포함)를 구분해 `retryable` 플래그로 돌려준다
 - 근거 추출: 응답 어디에 있든 `referenceChunks` / `chunks`를 찾아 인용 번호 ↔ 근거 지문 ↔ 출처를 잇는다. 인용 표기(`[1]` / `((1))`)는 실제 응답으로 파서를 검증한다(§11)
-- 모든 필드는 선택값으로 다루고, 빈 값은 "미상"으로 둔다
+- 모든 필드는 선택값으로 다루고, 모르는 값은 빈 문자열로 둔다(화면에는 "미상")
 
 ### 5.5 Vercel 제약과 대응
 
@@ -369,7 +369,7 @@ Vercel 프로젝트 설정: Root Directory `external`, Framework Next.js, Node 2
 
 ## 6. 데이터 계약
 
-계약은 `/contracts`에 JSON Schema(draft 2020-12)로 두고, 내부 도구(파이썬 `jsonschema`)와 외부 도구(TypeScript `ajv`)가 **같은 파일**을 읽는다. 예시 파일(`contracts/examples/`)과 기대 해시를 두고, 두 언어 테스트가 같은 해시를 내는지 확인한다.
+계약은 `/contracts/schemas`에 JSON Schema(draft 2020-12)로 두고, 내부 도구(파이썬 `jsonschema`)와 외부 도구(TypeScript `ajv`)가 **같은 파일**을 읽는다. 예시 파일(`contracts/examples/`)과 기대 해시를 두고, 두 언어 테스트가 같은 해시를 내는지 확인한다.
 
 ### 6.1 반출 묶음 `factgate-outbound/v1`
 
@@ -389,7 +389,7 @@ Vercel 프로젝트 설정: Root Directory `external`, Framework Next.js, Node 2
 
 | 필드 | 규칙 |
 | --- | --- |
-| `claim_id` | `c-` + 무작위 8자리 16진수. 원문·문서 순서와 무관하게 생성 |
+| `claim_id` | `c-` + 무작위 8자리 16진수. 원문·문서 순서와 무관하게 생성. 망 안 원문 주장 ID는 `s-`를 쓰며 밖으로 나가지 않는다 |
 | `text` | 1~500자 |
 | `lang` | `ko` / `en` |
 | `mode` | `general` / `scholar` |
@@ -438,7 +438,7 @@ Vercel 프로젝트 설정: Root Directory `external`, Framework Next.js, Node 2
 
 ### 6.4 버전 규칙
 
-`format`의 `/v1`은 깨지는 변경이 있을 때만 올린다. 선택 필드 추가는 같은 버전 안에서 허용하되, 반출 묶음은 예외로 필드 추가에도 버전을 올린다(I1 보호).
+두 형식 모두 모든 단계에서 `additionalProperties: false`이다. 모르는 필드가 든 묶음은 거부하므로, 필드를 하나라도 추가·변경하면 `format`의 버전(`/v1`)을 올린다. 반출 묶음은 I1을, 팩트 팩 묶음은 반입 콘텐츠를 좁게 유지하려는 것이다.
 
 ---
 
@@ -452,12 +452,13 @@ factgate/
 │   ├── architecture.html      # 인포그래픽 (Vercel /architecture로도 제공)
 │   └── assets/architecture.svg
 ├── contracts/                 # 두 도구의 유일한 인터페이스
-│   ├── outbound-bundle.v1.schema.json
-│   ├── factpack-bundle.v1.schema.json
-│   ├── examples/              # 예시 묶음 + 기대 해시
-│   └── ts/canonical.ts
+│   ├── schemas/               # outbound-bundle.v1, factpack-bundle.v1 (JSON Schema)
+│   ├── examples/              # 정규화 벡터, 통과·거부 예시 묶음
+│   ├── tools/make_examples.py # 예시 재생성 (파이썬 구현이 기준값)
+│   └── ts/                    # canonical.ts, validate.ts, types.ts (TS 구현)
 ├── internal/                  # FactGate Internal (망 안, 파이썬)
-│   ├── factgate_internal/     # ingest, extract, synthesize, decoy, gate_out, gate_in, apply, llm, store, audit, ui, cli
+│   ├── factgate_internal/     # ingest, extract, synthesize, decoy, gate_out, gate_in, apply, llm, store, audit, cli
+│   ├── app.py                 # Streamlit 화면
 │   ├── config/                # sensitive_terms.txt, allowed_domains.txt, decoys.txt, users.yaml
 │   ├── data/sample_docs/      # 가상 금융 보고서 T1~T6
 │   ├── tests/

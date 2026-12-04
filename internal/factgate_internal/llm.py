@@ -4,9 +4,10 @@
   (Ollama, LM Studio, vLLM, MLX 서버 등). 망 안에서만 호출한다.
 - 엔드포인트가 없으면 None을 돌려주고, 각 모듈은 규칙 기반 대체 로직으로 동작한다.
 
-환경 변수
-  FACTPACK_LLM_URL    예: http://localhost:11434/v1   (Ollama)
-  FACTPACK_LLM_MODEL  예: qwen2.5:14b
+환경 변수 (프로토타입의 FACTPACK_LLM_* 이름도 읽는다)
+  FACTGATE_LLM_URL      예: http://localhost:11434/v1   (Ollama)
+  FACTGATE_LLM_MODEL    예: qwen2.5:14b
+  FACTGATE_LLM_TIMEOUT  초, 기본 120
 """
 from __future__ import annotations
 
@@ -49,8 +50,8 @@ class LocalLLM:
 
 
 def get_llm() -> LocalLLM | None:
-    url = os.environ.get("FACTPACK_LLM_URL")
-    model = os.environ.get("FACTPACK_LLM_MODEL")
+    url = os.environ.get("FACTGATE_LLM_URL") or os.environ.get("FACTPACK_LLM_URL")
+    model = os.environ.get("FACTGATE_LLM_MODEL") or os.environ.get("FACTPACK_LLM_MODEL")
     if not url or not model:
         return None
-    return LocalLLM(url, model)
+    return LocalLLM(url, model, int(os.environ.get("FACTGATE_LLM_TIMEOUT", "120")))

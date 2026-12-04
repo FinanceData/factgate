@@ -1,9 +1,10 @@
-"""팩트 팩 MVP 명령줄 도구.
+"""FactGate Internal 명령줄 도구 (프로토타입에서 이식).
 
-망 안   python -m factpack.pipeline outbound --docs data/sample_docs --work work
-망 밖   python -m factpack.pipeline collect  --bundle work/outbound/outbound_bundle.json --out work/external [--mock]
-망 안   python -m factpack.pipeline inbound  --packs work/external/factpacks.json --work work
-한 번에 python -m factpack.pipeline demo     (모의 수집으로 1~4단계 전부)
+망 안   factgate-internal outbound --docs data/sample_docs --work work
+망 밖   factgate-internal collect  --bundle work/outbound/outbound_bundle.json --out work/external [--mock]
+        (FactGate External이 나오기 전까지 쓰는 파이썬 참조 구현)
+망 안   factgate-internal inbound  --packs work/external/factpacks.json --work work
+한 번에 factgate-internal demo     (모의 수집으로 1~4단계 전부)
 
 승인: 자동 점검 'pass'만 자동 승인. 'warn'은 --approve-warn을 줘야 승인, 'block'은 항상 제외.
 실제 운영에서는 Streamlit 화면(app.py)에서 사람이 항목별로 승인한다.
@@ -17,8 +18,9 @@ from pathlib import Path
 
 from .apply import apply_factpacks, report_markdown
 from .collector import LinerCollector, MockCollector, collect
+from .contracts import ContractError
 from .extract import extract_claims
-from .gates import export_outbound, inbound_check, outbound_check
+from .gates import export_outbound, export_record, inbound_bundle_check, inbound_check, outbound_check
 from .llm import get_llm
 from .models import FactPack, MappingRow, dump_json, load_json
 from .synthesize import build_outbound, load_decoys, load_terms
@@ -51,6 +53,9 @@ def run_outbound(docs_dir, work, decoy_ratio=1.0, perturb=False, approve_warn=Fa
     reviews = [outbound_check(oc, mp, terms, llm) for oc in outbound]
     ok = {r["claim_id"] for r in reviews if r["status"] == "pass" or (approve_warn and r["status"] == "warn")}
     bundle = export_outbound(outbound, ok)
+    exports_path = work / "internal" / "exports.json"
+    exports = load_json(exports_path) if exports_path.exists() else []
+    dump_json(exports_path, exports + [export_record(bundle)])
     dump_json(work / "internal" / "claims.json", claims)
     dump_json(work / "internal" / "mapping.json", mapping)
     dump_json(work / "internal" / "decoys.json", [o.claim_id for o in outbound if o.is_decoy])
@@ -66,18 +71,21 @@ def run_collect(bundle_path, out_dir, mock=False, log=print):
     out.mkdir(parents=True, exist_ok=True)
     bundle = load_json(bundle_path)
     collector = MockCollector(str(DATA / "mock_liner_responses.json")) if mock else LinerCollector()
-    packs = collect(bundle, collector, raw_dir=str(out / "raw"))
-    dump_json(out / "factpacks.json", {"format": "factpack/v1", "packs": [p.to_dict() for p in packs]})
-    log(f"[3] {collector.name}로 {len(packs)}개 주장 검증, 근거 지문 총 {sum(len(p.evidence) for p in packs)}개")
-    return packs
+    fp_bundle = collect(bundle, collector, raw_dir=str(out / "raw"))
+    dump_json(out / "factpacks.json", fp_bundle)
+    packs = fp_bundle["packs"]
+    log(f"[3] {collector.name}로 {len(packs)}개 주장 검증, 근거 지문 총 {sum(len(p['evidence']) for p in packs)}개")
+    return fp_bundle
 
 
 def run_inbound(packs_path, work, allowed_domains=None, approve_warn=True, log=print):
     work = Path(work)
     mapping = [MappingRow(**m) for m in load_json(work / "internal" / "mapping.json")]
-    decoys = set(load_json(work / "internal" / "decoys.json"))
-    known = {m.out_claim_id for m in mapping} | decoys
-    raw_packs = load_json(packs_path)["packs"]
+    bundle = load_json(packs_path)
+    errors, known = inbound_bundle_check(bundle, load_json(work / "internal" / "exports.json"))
+    if errors:
+        raise ContractError(errors)
+    raw_packs = bundle["packs"]
     reviews = [inbound_check(p, known, allowed_domains) for p in raw_packs]
     ok = {r["pack_id"] for r in reviews if r["status"] == "pass" or (approve_warn and r["status"] == "warn")}
     packs = [FactPack.from_dict(p) for p in raw_packs if p["pack_id"] in ok]
@@ -91,7 +99,7 @@ def run_inbound(packs_path, work, allowed_domains=None, approve_warn=True, log=p
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="factpack")
+    ap = argparse.ArgumentParser(prog="factgate-internal")
     sub = ap.add_subparsers(dest="cmd", required=True)
     o = sub.add_parser("outbound"); o.add_argument("--docs", default=str(DATA / "sample_docs")); o.add_argument("--work", default="work")
     o.add_argument("--decoy-ratio", type=float, default=1.0); o.add_argument("--perturb", action="store_true"); o.add_argument("--approve-warn", action="store_true")

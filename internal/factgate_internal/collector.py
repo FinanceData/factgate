@@ -1,5 +1,8 @@
 """3단계(망 밖): 반출 주장을 외부 리서치 API로 검증하고 팩트 팩을 만든다.
 
+이 모듈은 FactGate External(Next.js, /external)이 생기기 전까지 쓰는 파이썬 참조 구현이다.
+데모와 종단 테스트에서 망 밖 단계를 흉내 내는 데 쓰고, 외부 도구는 같은 규칙을 TypeScript로 옮긴다.
+
 - LinerCollector: 라이너 Search Agent API (POST /api/v1/agents/search, stream:false)
 - MockCollector: API 키 없이 데모용 모의 응답을 돌려준다 (data/mock_liner_responses.json)
 어댑터 구조라 다른 리서치 API로 바꿔 끼울 수 있다.
@@ -16,6 +19,7 @@ from typing import Any, Iterable, Protocol
 
 import requests
 
+from .contracts import build_factpack_bundle, ensure_valid, outbound_bundle_errors
 from .models import Evidence, FactPack, Source, new_id
 
 LINER_URL = "https://platform.liner.com/api/v1/agents/search"
@@ -23,12 +27,14 @@ LINER_URL = "https://platform.liner.com/api/v1/agents/search"
 
 class Collector(Protocol):
     name: str
+    api: str
 
     def ask(self, text: str, lang: str = "ko", mode: str = "general") -> dict[str, Any]: ...
 
 
 class LinerCollector:
     name = "liner"
+    api = "agents/search"
 
     def __init__(self, api_key: str | None = None, timeout: int = 330, max_retries: int = 2):
         self.api_key = api_key or os.environ.get("LINER_API_KEY", "")
@@ -62,6 +68,7 @@ class LinerCollector:
 class MockCollector:
     """키워드가 가장 많이 겹치는 모의 응답을 돌려준다. 겹치는 게 없으면 빈 근거."""
     name = "mock-liner"
+    api = "mock"
 
     def __init__(self, path: str):
         with open(path, encoding="utf-8") as f:
@@ -131,7 +138,7 @@ def auto_tags(text: str) -> list[str]:
     return [t for t, kws in TAG_RULES.items() if any(k in text for k in kws)] or ["미분류"]
 
 
-def build_factpack(claim_id: str, claim_text: str, data: dict, collector: str,
+def build_factpack(claim_id: str, claim_text: str, data: dict,
                    ttl_days: int = 90, today: date | None = None) -> FactPack:
     today = today or date.today()
     chunks = _reference_chunks(data)
@@ -143,15 +150,18 @@ def build_factpack(claim_id: str, claim_text: str, data: dict, collector: str,
     answer = str(data.get("answer") or "")
     raw = json.dumps(data, ensure_ascii=False, sort_keys=True).encode()
     return FactPack(
-        pack_id=new_id("fp"), claim_id=claim_id, claim_text=claim_text, answer=answer,
+        pack_id=new_id("p"), claim_id=claim_id, claim_text=claim_text, answer=answer,
         evidence=evidence, sources=sources,
         tags=auto_tags(claim_text + " " + answer),
         collected_at=today.isoformat(), expires_at=(today + timedelta(days=ttl_days)).isoformat(),
-        raw_response_hash="sha256:" + hashlib.sha256(raw).hexdigest(), collector=collector,
+        raw_response_sha256=hashlib.sha256(raw).hexdigest(),
     )
 
 
-def collect(bundle: dict, collector: Collector, raw_dir: str | None = None) -> list[FactPack]:
+def collect(bundle: dict, collector: Collector, raw_dir: str | None = None) -> dict:
+    """반출 묶음을 검증하고 주장마다 수집해 팩트 팩 묶음(factgate-factpack/v1)을 돌려준다."""
+    ensure_valid(outbound_bundle_errors(bundle))
+    ttl = (bundle.get("options") or {}).get("pack_ttl_days", 90)
     packs = []
     for item in bundle["claims"]:
         data = collector.ask(item["text"], item.get("lang", "ko"), item.get("mode", "general"))
@@ -159,8 +169,8 @@ def collect(bundle: dict, collector: Collector, raw_dir: str | None = None) -> l
             os.makedirs(raw_dir, exist_ok=True)
             with open(os.path.join(raw_dir, f"{item['claim_id']}.json"), "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)
-        packs.append(build_factpack(item["claim_id"], item["text"], data, collector.name))
-    return packs
+        packs.append(build_factpack(item["claim_id"], item["text"], data, ttl_days=ttl).to_dict())
+    return build_factpack_bundle(packs, bundle, collector.name, getattr(collector, "api", ""))
 
 
 def citation_numbers(answer: str) -> list[int]:

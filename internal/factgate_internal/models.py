@@ -5,6 +5,8 @@
 - OutboundClaim: 망 밖으로 나가는 일반화된 주장 (원문을 가리키는 정보 없음)
 - FactPack: 망 밖에서 만들어져 망 안으로 들어오는 근거 묶음
 대응표(MappingRow)는 망 안에만 저장한다.
+
+ID 접두어: s-(원문 주장, 망 안) · c-(반출 주장) · p-(팩트 팩). 파일 형식은 contracts.py 참조.
 """
 from __future__ import annotations
 
@@ -15,6 +17,7 @@ from typing import Any
 
 
 def new_id(prefix: str) -> str:
+    """prefix-8자리 16진수. 계약 스키마의 ID 패턴과 같다."""
     return f"{prefix}-{uuid.uuid4().hex[:8]}"
 
 
@@ -79,8 +82,7 @@ class FactPack:
     tags: list[str]
     collected_at: str
     expires_at: str
-    raw_response_hash: str
-    collector: str = "liner"
+    raw_response_sha256: str
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -97,8 +99,7 @@ class FactPack:
             tags=list(d.get("tags", [])),
             collected_at=d.get("collected_at", ""),
             expires_at=d.get("expires_at", ""),
-            raw_response_hash=d.get("raw_response_hash", ""),
-            collector=d.get("collector", "liner"),
+            raw_response_sha256=d.get("raw_response_sha256", ""),
         )
 
 

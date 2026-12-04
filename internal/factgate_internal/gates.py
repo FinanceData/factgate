@@ -8,6 +8,7 @@ import re
 from datetime import date
 from urllib.parse import urlparse
 
+from .contracts import build_outbound_bundle, factpack_bundle_errors
 from .extract import INTERNAL_MARKERS, INTERNAL_PATTERNS
 from .llm import LocalLLM
 from .models import FactPack, MappingRow, OutboundClaim
@@ -62,11 +63,23 @@ def outbound_check(oc: OutboundClaim, mapping: dict[str, MappingRow], sensitive_
             "similarity": round(sim, 2), "redteam": redteam}
 
 
-def export_outbound(claims: list[OutboundClaim], approved_ids: set[str]) -> dict:
-    """망 밖으로 나가는 묶음. 미끼 여부·대응표·원문은 넣지 않는다."""
+def export_outbound(claims: list[OutboundClaim], approved_ids: set[str], pack_ttl_days: int | None = None) -> dict:
+    """망 밖으로 나가는 묶음(factgate-outbound/v1). 미끼 여부·대응표·원문은 넣지 않는다.
+
+    허용 필드 4개만 골라 담고, 계약 스키마로 한 번 더 검증한다(불변 조건 I1).
+    승인된 주장이 없으면 묶음을 만들지 않는다.
+    """
     items = [{"claim_id": c.claim_id, "text": c.text, "lang": c.lang, "mode": c.mode}
              for c in claims if c.claim_id in approved_ids]
-    return {"format": "factpack-outbound/v1", "created": date.today().isoformat(), "claims": items}
+    if not items:
+        raise ValueError("승인된 반출 주장이 없어 반출 묶음을 만들지 않습니다")
+    return build_outbound_bundle(items, pack_ttl_days)
+
+
+def export_record(bundle: dict) -> dict:
+    """망 안에 남기는 반출 기록. 반입 때 이 기록과 대조한다."""
+    return {"bundle_id": bundle["bundle_id"], "sha256": bundle["manifest"]["sha256"],
+            "created_at": bundle["created_at"], "claim_ids": [c["claim_id"] for c in bundle["claims"]]}
 
 
 # ---------------- 반입 게이트 ----------------
@@ -87,6 +100,25 @@ REQUIRED_KEYS = {"pack_id", "claim_id", "evidence", "sources", "collected_at", "
 def _domain_ok(url: str, allowed: list[str]) -> bool:
     host = urlparse(url).hostname or ""
     return any(host == d or host.endswith("." + d) for d in allowed)
+
+
+def inbound_bundle_check(bundle: dict, export_records: list[dict]) -> tuple[list[str], set[str]]:
+    """묶음 단위 반입 점검. (거부 사유, 그 묶음이 답한 반출 묶음의 claim_id 집합)을 돌려준다.
+
+    거부 사유가 하나라도 있으면 묶음 전체를 들이지 않는다.
+    - 스키마·내용 해시(팩트 팩 묶음 v1)
+    - source_bundle이 망 안에서 실제로 내보낸 반출 묶음(해시까지 같은)인지
+    """
+    errors = factpack_bundle_errors(bundle)
+    if errors:
+        return errors, set()
+    src = bundle["source_bundle"]
+    rec = next((r for r in export_records if r["bundle_id"] == src["bundle_id"]), None)
+    if rec is None:
+        return ["반출 기록에 없는 source_bundle"], set()
+    if rec["sha256"] != src["sha256"]:
+        return ["source_bundle 해시가 반출 기록과 다름"], set()
+    return [], set(rec["claim_ids"])
 
 
 def inbound_check(pack: dict, known_claim_ids: set[str], allowed_domains: list[str] | None = None,
