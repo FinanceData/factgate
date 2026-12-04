@@ -50,7 +50,7 @@
     <circle cx="222" cy="143" r="10" fill="#2563EB"/><text x="222" y="147" class="n" text-anchor="middle">2</text>
     <text x="238" y="148" class="t">합성 (로컬 LLM)</text>
     <text x="216" y="172" class="s">일반화 사다리 L1~L4</text>
-    <text x="216" y="186" class="s">미끼 혼합 · 대응표</text>
+    <text x="216" y="186" class="s">페이크 혼합 · 대응표</text>
   </g>
   <g>
     <rect x="374" y="125" width="158" height="68" rx="10" fill="#fff" stroke="#2563EB" stroke-width="2"/>
@@ -97,7 +97,7 @@
 
   <rect x="290" y="410" width="242" height="112" rx="10" fill="#1E3A8A"/>
   <text x="306" y="436" class="t" fill="#fff" style="fill:#fff">내부 저장소 (반출 경로 없음)</text>
-  <text x="306" y="458" class="s" style="fill:#BFDBFE">원문 · 대응표 · 미끼 여부</text>
+  <text x="306" y="458" class="s" style="fill:#BFDBFE">원문 · 대응표 · 페이크 여부</text>
   <text x="306" y="476" class="s" style="fill:#BFDBFE">SQLite · Chroma 벡터 DB</text>
   <text x="306" y="494" class="s" style="fill:#BFDBFE">해시 체인 감사 로그</text>
   <text x="306" y="512" class="s" style="fill:#BFDBFE">승인 기록</text>
@@ -135,7 +135,7 @@
   <path d="M968,246 L978,246 L978,439 L970,439" fill="none" stroke="#059669" stroke-width="1.4" marker-end="url(#ahg)"/>
 
   <rect x="706" y="480" width="262" height="44" rx="10" fill="#fff" stroke="#A7F3D0"/>
-  <text x="722" y="499" class="s" font-weight="700" fill="#047857" style="fill:#047857">무상태 · 원문 없음 · 미끼를 모름</text>
+  <text x="722" y="499" class="s" font-weight="700" fill="#047857" style="fill:#047857">무상태 · 원문 없음 · 페이크를 모름</text>
   <text x="722" y="515" class="s">API 키는 그 PC에만, 저장하지 않음</text>
 
   <!-- Cross-boundary arrows -->

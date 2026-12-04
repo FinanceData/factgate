@@ -76,7 +76,7 @@ def run_demo(home: Path, log=print, seed: int = 7) -> dict:
     run_id = fg.synthesize(author.name, SynthOptions(decoy_ratio=s.decoy_ratio, seed=seed))
     batch = fg.store.one("SELECT detail FROM gate_results WHERE target_id = ? AND gate = 'out_batch'", run_id)
     b = loads(batch["detail"])
-    log(f"② 합성 {b['real']}개 + 미끼 {b['decoys']}개 ({run_id})")
+    log(f"② 합성 {b['real']}개 + 페이크 {b['decoys']}개 ({run_id})")
     ap_out = fg.approve("out", "all", sec, ack_warn=True, note="데모: warn 사유 확인")
     bundles = fg.export(ap_out, sec.name)
     log(f"③ 반출 승인 {ap_out} → 반출 묶음 {len(bundles)}개")
@@ -239,7 +239,7 @@ def main(argv=None) -> int:
             rows = fg.store.all(q + " WHERE s.run_id = ?", args.run) if args.run else fg.store.all(q)
             for row in rows:
                 why = "; ".join(loads(row["blocks"]) + loads(row["warns"])) or "-"
-                print(f"{row['out_claim_id']}  {row['status']:5} {'미끼' if row['is_decoy'] else '    '}  {row['text']}  [{why}]")
+                print(f"{row['out_claim_id']}  {row['status']:5} {'페이크' if row['is_decoy'] else '    '}  {row['text']}  [{why}]")
         elif args.cmd == "approve":
             user = authenticate(s.users_path, args.approver, _password(args))
             ids = "all" if args.ids == "all" else [t.strip() for t in args.ids.split(",") if t.strip()]

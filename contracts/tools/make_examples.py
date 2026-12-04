@@ -107,7 +107,7 @@ b = copy.deepcopy(outbound); b["claims"][0]["doc_id"] = "R01_리스크관리위�
 invalid["outbound_forbidden_doc_id.json"] = ("outbound", b, "주장에 원문 문서 ID가 섞임(불변 조건 I1)")
 
 b = copy.deepcopy(outbound); b["claims"][1]["is_decoy"] = True
-invalid["outbound_forbidden_is_decoy.json"] = ("outbound", b, "미끼 여부가 섞임(불변 조건 I1)")
+invalid["outbound_forbidden_is_decoy.json"] = ("outbound", b, "페이크 여부가 섞임(불변 조건 I1)")
 
 b = copy.deepcopy(outbound); b["mapping"] = [{"out_claim_id": "c-4e1b9a07", "original_text": "당행 …"}]
 invalid["outbound_forbidden_mapping.json"] = ("outbound", b, "대응표가 섞임(불변 조건 I1)")

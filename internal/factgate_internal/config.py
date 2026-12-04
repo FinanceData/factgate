@@ -1,9 +1,9 @@
 """설정. 모든 값은 환경변수로 바꿀 수 있다.
 
 FACTGATE_HOME            작업 폴더(DB, 업로드, 반출 묶음, 사용자). 기본 ~/factgate-home
-FACTGATE_CONFIG_DIR      민감어 사전·미끼·허용 도메인. 기본 작업 폴더의 config/
+FACTGATE_CONFIG_DIR      민감어 사전·페이크·허용 도메인. 기본 작업 폴더의 config/
                          (처음 실행할 때 패키지에 든 기본값을 복사한다. 업데이트해도 편집 내용이 남는다)
-FACTGATE_DECOY_RATIO     진짜 주장 1개당 미끼 수. 기본 0.5 (진짜 2 : 미끼 1)
+FACTGATE_DECOY_RATIO     진짜 주장 1개당 페이크 수. 기본 0.5 (진짜 2 : 페이크 1)
 FACTGATE_MAX_CLAIMS_PER_BUNDLE  반출 묶음 하나의 최대 주장 수. 기본 50
 FACTGATE_SEND_INTERVAL_HOURS    묶음을 나눌 때 권장 반출 간격. 기본 24
 FACTGATE_SIM_JACCARD     원문 유사도 경고 기준(문자 3-gram 자카드). 기본 0.85

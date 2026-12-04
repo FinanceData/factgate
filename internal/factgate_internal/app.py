@@ -282,18 +282,18 @@ with t1:
 
 # ---------------- ② 합성·반출 승인 ----------------
 with t2:
-    st.markdown("외부 검증 가능 주장을 일반화 사다리로 합성하고 미끼를 섞은 뒤 자동 점검합니다. "
+    st.markdown("외부 검증 가능 주장을 일반화 사다리로 합성하고 페이크를 섞은 뒤 자동 점검합니다. "
                 "**block**은 승인할 수 없고, **warn**은 사유를 확인해야 승인됩니다.")
     with st.form("synth"):
         a, b, c, d = st.columns(4)
-        ratio = a.number_input("미끼 비율 (진짜 1개당)", 0.0, 3.0, float(fg.s.decoy_ratio), 0.25)
+        ratio = a.number_input("페이크 비율 (진짜 1개당)", 0.0, 3.0, float(fg.s.decoy_ratio), 0.25)
         perturb = b.checkbox("수치 일부러 틀리게 (L2)")
         rangeize = c.checkbox("건수·인원 범위화 (L2)")
         decomp = d.checkbox("질의 분해 (L4, LLM 필요)", disabled=fg.llm is None)
         if st.form_submit_button("합성하고 점검", type="primary"):
             how = f"로컬 LLM `{fg.llm.model}`" if fg.llm else "규칙 기반"
             bar = st.progress(0.0, text=f"합성 준비 중… ({how})")
-            # 합성(원 주장마다: L3 일반화, L4 분해) → 점검(미끼 포함 반출 후보마다: 레드팀, 임베딩 유사도)
+            # 합성(원 주장마다: L3 일반화, L4 분해) → 점검(페이크 포함 반출 후보마다: 레드팀, 임베딩 유사도)
             steps = {"합성": "① 합성", "점검": "② 자동 점검"}
 
             def show_progress(p):
@@ -312,7 +312,7 @@ with t2:
         run_id = st.selectbox("합성 회차", runs, index=runs.index(ss.run_id) if ss.get("run_id") in runs else 0)
         batch = fg.store.one("SELECT * FROM gate_results WHERE target_id = ? AND gate = 'out_batch'", run_id)
         detail = loads(batch["detail"])
-        st.write(f"진짜 {detail['real']}개 · 미끼 {detail['decoys']}개 · 문서 {detail['docs']}개")
+        st.write(f"진짜 {detail['real']}개 · 페이크 {detail['decoys']}개 · 문서 {detail['docs']}개")
         for w in loads(batch["warns"]) + detail.get("notes", []):
             st.warning(w)
         approved = fg._approved_ids("out")
@@ -324,7 +324,7 @@ with t2:
         table = pd.DataFrame([{
             "승인": r["status"] in (("pass", "warn") if sel_warn else ("pass",)) and r["out_claim_id"] not in approved,
             "상태": "승인됨" if r["out_claim_id"] in approved else r["status"],
-            "미끼": bool(r["is_decoy"]), "단계": f"L{r['level']}" if not r["is_decoy"] else "-",
+            "페이크": bool(r["is_decoy"]), "단계": f"L{r['level']}" if not r["is_decoy"] else "-",
             "원문 (망 안 전용)": r["original_text"] or "", "합성 주장 (반출)": r["text"],
             "점검": "; ".join(loads(r["blocks"]) + loads(r["warns"])) or "-",
             "레드팀": loads(r["detail"]).get("redteam", ""), "id": r["out_claim_id"]} for r in rows])
@@ -346,7 +346,7 @@ with t2:
     bundles = fg.store.all("SELECT * FROM bundles WHERE direction = 'out' ORDER BY created_at DESC")
     if bundles:
         st.subheader("반출 묶음")
-        st.caption("원문·문서 ID·미끼 여부·대응표는 들어 있지 않습니다. 반출 권장 시각에 맞춰 망연계로 보내고, "
+        st.caption("원문·문서 ID·페이크 여부·대응표는 들어 있지 않습니다. 반출 권장 시각에 맞춰 망연계로 보내고, "
                    "망 밖 인터넷 PC의 FactGate External(factgate-external)로 근거를 모은 뒤 받은 fp-….json을 ③ 반입·적용에 올리세요.")
         for bnd in bundles:
             p = Path(bnd["file_path"])

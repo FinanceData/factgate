@@ -175,7 +175,7 @@ class FactGate:
                    on_progress=None) -> str:
         """외부 검증 가능 주장을 합성하고 반출 게이트 자동 점검까지 한다.
 
-        on_progress(StepProgress)는 단계 '합성'(원 주장마다)과 '점검'(미끼 포함 반출 후보마다)에서 불린다.
+        on_progress(StepProgress)는 단계 '합성'(원 주장마다)과 '점검'(페이크 포함 반출 후보마다)에서 불린다.
         """
         opts = opts or SynthOptions(decoy_ratio=self.s.decoy_ratio)
         rows = self.store.all("SELECT * FROM claims WHERE kind = 'external' "
@@ -353,7 +353,7 @@ class FactGate:
         mapping = [MappingRow(r["out_claim_id"], r["doc_id"], r["source_claim_id"], r["original_text"],
                               r["generalized_text"], r["level"], loads(r["changes"]))
                    for r in self.store.all("SELECT * FROM mapping")]
-        findings = apply_factpacks(packs, mapping, self.llm)  # 미끼 팩은 대응표에 없어 여기서 버려진다
+        findings = apply_factpacks(packs, mapping, self.llm)  # 페이크 팩은 대응표에 없어 여기서 버려진다
         src = {m.out_claim_id: m.source_claim_id for m in mapping}
         pack_claim = {p.pack_id: p.claim_id for p in packs}
         now = now_iso()

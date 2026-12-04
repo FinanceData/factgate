@@ -22,7 +22,7 @@ def test_demo_end_to_end(tmp_path):
     assert all(f.verdict == "불일치 의심" for f in findings)
     fg = out["factgate"]
     assert fg.verify_audit() == []
-    # 반출 묶음 파일에는 내부 표현·미끼 여부·원문 문서 정보가 없다
+    # 반출 묶음 파일에는 내부 표현·페이크 여부·원문 문서 정보가 없다
     for b in out["bundles"]:
         bundle = json.loads(Path(b["path"]).read_text(encoding="utf-8"))
         assert outbound_bundle_errors(bundle) == []
@@ -109,7 +109,7 @@ def test_apply_needs_inbound_approval_and_drops_decoys(fg, users):
     ap_in = fg.approve("in", "all", sec, ack_warn=True)
     findings = fg.apply(ap_in, author.name)
     n_real = fg.store.one("SELECT COUNT(*) n FROM mapping")["n"]
-    assert len(findings) == n_real < len(fp["packs"])  # 미끼 팩은 판정하지 않는다
+    assert len(findings) == n_real < len(fp["packs"])  # 페이크 팩은 판정하지 않는다
 
 
 def test_reclassify_and_lock_after_synthesis(fg, users):

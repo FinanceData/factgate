@@ -120,7 +120,7 @@ def apply_factpacks(packs: list[FactPack], mapping: list[MappingRow], llm: Local
     findings = []
     for fp in packs:
         row = by_out.get(fp.claim_id)
-        if row is None:  # 미끼 응답은 대응표에 없으므로 버린다
+        if row is None:  # 페이크 응답은 대응표에 없으므로 버린다
             continue
         res = None
         if llm is not None:

@@ -1,4 +1,4 @@
-"""2단계(망 안): 외부 검증 가능 주장을 반출용 합성 주장으로 바꾸고 미끼를 섞는다.
+"""2단계(망 안): 외부 검증 가능 주장을 반출용 합성 주장으로 바꾸고 페이크를 섞는다.
 
 일반화 사다리
   L1 고유명사 제거     민감어 사전과 자사·거래처·인물 지칭 패턴을 범주어로 바꾼다
@@ -45,7 +45,7 @@ DECOMPOSE_SYSTEM = """너는 외부 검색 질의 설계자다. 주어진 주장
 
 @dataclass
 class SynthOptions:
-    decoy_ratio: float = 0.5   # 진짜 주장 1개당 미끼 수 (0.5 = 진짜 2 : 미끼 1)
+    decoy_ratio: float = 0.5   # 진짜 주장 1개당 페이크 수 (0.5 = 진짜 2 : 페이크 1)
     perturb: bool = False
     rangeize: bool = False
     decompose: bool = False
@@ -165,7 +165,7 @@ def decompose(text: str, llm: LocalLLM | None, notes: list[str] | None = None) -
 
 def synthesize(claims: list[Claim], sensitive_terms: list[str], decoy_pool: list[str],
                opts: SynthOptions | None = None, llm: LocalLLM | None = None, on_claim=None) -> SynthResult:
-    """외부 검증 가능 주장만 합성하고, 미끼를 섞어 순서를 뒤섞는다.
+    """외부 검증 가능 주장만 합성하고, 페이크를 섞어 순서를 뒤섞는다.
 
     on_claim(claim)은 주장 하나를 합성할 때마다 불린다(진행 표시용).
     """
@@ -190,7 +190,7 @@ def synthesize(claims: list[Claim], sensitive_terms: list[str], decoy_pool: list
             on_claim(c)
     n_decoy = min(len(decoy_pool), round(len(outbound) * opts.decoy_ratio))
     if outbound and n_decoy < round(len(outbound) * opts.decoy_ratio):
-        notes.append(f"미끼 목록이 부족해 {n_decoy}개만 섞음 (설정 비율 {opts.decoy_ratio})")
+        notes.append(f"페이크 목록이 부족해 {n_decoy}개만 섞음 (설정 비율 {opts.decoy_ratio})")
     for d in rng.sample(decoy_pool, n_decoy):
         outbound.append(OutboundClaim(new_id("c"), d, opts.lang, opts.mode, is_decoy=True, batch_id=batch))
     rng.shuffle(outbound)

@@ -89,7 +89,7 @@ def batch_check(outbound: list[OutboundClaim], mapping: list[MappingRow], decoy_
     real = [o for o in outbound if not o.is_decoy]
     n_decoy = len(outbound) - len(real)
     if real and n_decoy < round(len(real) * decoy_ratio):
-        warns.append(f"미끼 비율 부족: 진짜 {len(real)}개에 미끼 {n_decoy}개 (설정 {decoy_ratio})")
+        warns.append(f"페이크 비율 부족: 진짜 {len(real)}개에 페이크 {n_decoy}개 (설정 {decoy_ratio})")
     by_doc: dict[str, int] = {}
     for m in mapping:
         by_doc[m.doc_id] = by_doc.get(m.doc_id, 0) + 1
@@ -112,7 +112,7 @@ def load_allowed_domains(path) -> list[str]:
 
 
 def export_outbound(claims: list[OutboundClaim], approved_ids: set[str], pack_ttl_days: int | None = None) -> dict:
-    """망 밖으로 나가는 묶음(factgate-outbound/v1). 미끼 여부·대응표·원문은 넣지 않는다.
+    """망 밖으로 나가는 묶음(factgate-outbound/v1). 페이크 여부·대응표·원문은 넣지 않는다.
 
     허용 필드 4개만 골라 담고, 계약 스키마로 한 번 더 검증한다(불변 조건 I1).
     승인된 주장이 없으면 묶음을 만들지 않는다.

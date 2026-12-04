@@ -7,7 +7,7 @@
   {
     "file": "outbound_forbidden_is_decoy.json",
     "kind": "outbound",
-    "reason": "미끼 여부가 섞임(불변 조건 I1)"
+    "reason": "페이크 여부가 섞임(불변 조건 I1)"
   },
   {
     "file": "outbound_forbidden_mapping.json",

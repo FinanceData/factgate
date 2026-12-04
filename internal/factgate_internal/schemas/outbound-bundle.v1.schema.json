@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:factgate:contracts:outbound-bundle:v1",
   "title": "FactGate 반출 묶음 v1",
-  "description": "망 안(FactGate Internal) → 망 밖(FactGate External)으로 나가는 유일한 파일. 원문·문서 ID·대응표·미끼 여부는 담을 수 없다(additionalProperties: false).",
+  "description": "망 안(FactGate Internal) → 망 밖(FactGate External)으로 나가는 유일한 파일. 원문·문서 ID·대응표·페이크 여부는 담을 수 없다(additionalProperties: false).",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "bundle_id", "created_at", "claims", "manifest"],

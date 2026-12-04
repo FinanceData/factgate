@@ -61,7 +61,7 @@ pytest -q internal
 | 탭 | 하는 일 | 누가 |
 | --- | --- | --- |
 | ① 문서·주장 | 문서 업로드, 주장 추출, 외부 검증 가능/내부 고유 분류 수정, 민감어 사전 편집 | 작성자 |
-| ② 합성·반출 승인 | 합성 옵션(미끼 비율, 수치 범위화·교란, 질의 분해), 원문↔합성 비교, 점검 결과, 승인 → 반출 묶음 | 승인은 보안 담당자만 |
+| ② 합성·반출 승인 | 합성 옵션(페이크 비율, 수치 범위화·교란, 질의 분해), 원문↔합성 비교, 점검 결과, 승인 → 반출 묶음 | 승인은 보안 담당자만 |
 | ③ 반입·적용 | 망 밖 FactGate External이 만든 팩트 팩 묶음 점검, 승인 → 대조 판정, 보고서 받기 | 승인은 보안 담당자만 |
 | 감사 로그 | 해시 체인 검증, 기록 조회 | 모두 |
 
@@ -119,8 +119,8 @@ export FACTGATE_LLM_ALLOWED_HOSTS=gpu01.corp    # 사설 IP·localhost·점 없�
 | 이름 | 기본값 | 뜻 |
 | --- | --- | --- |
 | `FACTGATE_HOME` | `~/factgate-home` | DB·파일·사용자 저장 위치 |
-| `FACTGATE_CONFIG_DIR` | `$FACTGATE_HOME/config` | 민감어 사전, 미끼, 허용 도메인 (처음 실행 때 기본값 복사) |
-| `FACTGATE_DECOY_RATIO` | `0.5` | 진짜 주장 1개당 미끼 수 |
+| `FACTGATE_CONFIG_DIR` | `$FACTGATE_HOME/config` | 민감어 사전, 페이크, 허용 도메인 (처음 실행 때 기본값 복사) |
+| `FACTGATE_DECOY_RATIO` | `0.5` | 진짜 주장 1개당 페이크 수 |
 | `FACTGATE_MAX_CLAIMS_PER_BUNDLE` | `50` | 반출 묶음 하나의 최대 주장 수 |
 | `FACTGATE_SEND_INTERVAL_HOURS` | `24` | 묶음 사이 반출 권장 간격 |
 | `FACTGATE_SIM_JACCARD`, `FACTGATE_SIM_COSINE` | `0.85`, `0.92` | 원문 유사도 warn 기준 |
@@ -153,7 +153,7 @@ factgate_internal/
   models.py      Claim(s-), OutboundClaim(c-), MappingRow, FactPack(p-)
   llm.py         로컬 LLM 어댑터, 망 안 주소 검사
   extract.py     블록별 주장 추출·분류 (LLM 실패 시 규칙)
-  synthesize.py  일반화 사다리 L1~L4, 범위화·교란, 미끼 혼합
+  synthesize.py  일반화 사다리 L1~L4, 범위화·교란, 페이크 혼합
   gates.py       반출 게이트(+묶음 점검) · 반출 기록 · 반입 게이트(묶음 + 팩)
   collector.py   데모·테스트용 모의 수집 (외부 API 호출 없음, 운영 수집은 factgate-external)
   apply.py       대응표로 원문 재연결, 대조 판정, 보고서
