@@ -15,6 +15,7 @@ from typing import Any, Callable
 from .collectors import CollectError, Collector
 from .contracts import sha256_text
 from .factpack import build_factpack
+from .fulltext import FullTextFetcher
 from .redirects import LinkResolver
 
 
@@ -29,10 +30,13 @@ class ClaimState:
 
 
 def collect_one(collector: Collector, claim: dict, ttl_days: int,
-                resolver: LinkResolver | None = None) -> tuple[dict, Any]:
+                resolver: LinkResolver | None = None,
+                fulltext: FullTextFetcher | None = None) -> tuple[dict, Any]:
     """주장 1건 = 외부 호출 1회 → (팩, 응답 원본). 실패는 CollectError.
 
     resolver가 있으면 출처의 검색 리다이렉트 링크(google.com/goto …)를 실제 주소로 바꾼다.
+    fulltext가 있으면 근거 지문(발췌)을 출처 페이지의 본문으로 바꾼다. 본문을 제대로 얻은 경우에만 바꾸고,
+    얻지 못하면 라이너 발췌를 그대로 둔다(fulltext.py).
     응답 원본(raw)과 raw_response_sha256은 바꾸기 전 그대로 남는다.
     """
     try:
@@ -47,6 +51,11 @@ def collect_one(collector: Collector, claim: dict, ttl_days: int,
             resolver.apply(pack)
         except Exception:  # 주소 풀기는 덤이다: 실패해도 팩은 그대로 쓴다(반입 게이트가 경고)
             pass
+    if fulltext is not None:
+        try:
+            fulltext.apply(pack)
+        except Exception:  # 본문 가져오기도 덤이다: 실패하면 발췌를 그대로 쓴다
+            pass
     return pack, raw.data
 
 
@@ -56,10 +65,12 @@ def run_collect(claims: list[dict], collector: Collector, ttl_days: int = 90, *,
                 cancel: threading.Event | None = None,
                 sleep: Callable[[float], None] | None = None,
                 skip: dict[str, ClaimState] | None = None,
-                resolver: LinkResolver | None | str = "auto") -> list[ClaimState]:
+                resolver: LinkResolver | None | str = "auto",
+                fulltext: FullTextFetcher | None = None) -> list[ClaimState]:
     """skip: 이미 끝난 주장(claim_id → done 상태)은 다시 부르지 않는다(같은 화면에서 이어 하기).
 
     resolver: 출처 리다이렉트 링크를 풀 LinkResolver. "auto"면 하나 만들어 이번 수집 동안 함께 쓰고, None이면 풀지 않는다.
+    fulltext: 근거 지문을 출처 본문으로 바꿀 FullTextFetcher. None이면 라이너 발췌를 그대로 쓴다.
     """
     resolver = LinkResolver() if resolver == "auto" else resolver
     cancel = cancel or threading.Event()
@@ -86,7 +97,7 @@ def run_collect(claims: list[dict], collector: Collector, ttl_days: int = 90, *,
             st.status = "retrying" if st.attempts > 1 else "running"
             emit(st)
             try:
-                st.pack, st.raw = collect_one(collector, claim, ttl_days, resolver)
+                st.pack, st.raw = collect_one(collector, claim, ttl_days, resolver, fulltext)
                 st.status, st.error = "done", None
                 emit(st)
                 return

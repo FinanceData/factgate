@@ -16,22 +16,13 @@ from urllib.parse import urlparse
 
 import requests
 
-# Google 검색·Gemini 그라운딩이 쓰는 리다이렉트 링크
-_GOOGLE_PATHS = ("/goto", "/url")
-_GROUNDING_HOST = "vertexaisearch.cloud.google.com"
+# 라이너가 주는 Google 리다이렉트 링크. 이 접두어로 시작하는 주소만 고친다.
+REDIRECT_PREFIX = "https://www.google.com/goto?url="
 MAX_HOPS = 3
 
 
 def is_redirect_link(url: str) -> bool:
-    try:
-        p = urlparse(url)
-    except ValueError:
-        return False
-    host = (p.hostname or "").lower()
-    if host == _GROUNDING_HOST and p.path.startswith("/grounding-api-redirect/"):
-        return True
-    is_google = host == "google.com" or (host.startswith(("www.google.", "google.")) and "." in host)
-    return is_google and p.path in _GOOGLE_PATHS
+    return isinstance(url, str) and url.startswith(REDIRECT_PREFIX)
 
 
 class LinkResolver:

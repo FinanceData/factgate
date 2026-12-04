@@ -14,6 +14,7 @@ import streamlit as st
 
 from factgate_external import __version__
 from factgate_external.config import get_collector, settings
+from factgate_external.fulltext import FullTextFetcher
 from factgate_external.runner import ClaimState, estimate, run_collect
 from factgate_external.service import (BundleError, dumps, finalize, pack_ttl, parse_json, raw_zip, summarize,
                                        validate_outbound)
@@ -107,7 +108,8 @@ def start(only_unfinished: bool) -> None:
 
     def work() -> None:
         run_collect(claims, col, ttl, concurrency=conc,
-                    on_update=on_update, cancel=cancel, skip=skip)
+                    on_update=on_update, cancel=cancel, skip=skip,
+                    fulltext=FullTextFetcher() if col.name == "liner" else None)
 
     ss.thread = threading.Thread(target=work, daemon=True)
     ss.thread.start()

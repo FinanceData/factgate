@@ -42,7 +42,12 @@ git pull && uv tool install --reinstall ./external
    - `retryable` 오류만 최대 2회 다시 시도합니다. 간격은 지수 백오프로 3초, 6초이고, `Retry-After`가 있으면 그 값을 씁니다.
    - 한 건이 실패해도 나머지는 계속합니다.
    - 같은 화면에서 같은 묶음을 다시 올리면 완료된 주장은 건너뛰고 이어서 합니다. 실패한 주장만 다시 수집할 수도 있습니다.
-   - 라이너는 출처 주소를 Google 리다이렉트 링크(`google.com/goto?url=…`)로 줍니다. 링크마다 요청을 한 번 보내 302 응답의 실제 주소로 바꿔 팩트 팩에 넣습니다. 리다이렉트는 따라가지 않으므로 실제 사이트에는 접속하지 않습니다. 망 안 반입 게이트가 출처 도메인을 허용 목록과 맞춰 볼 수 있게 하려는 것입니다. 풀지 못한 링크는 그대로 두고, 반입 게이트가 "검색 리다이렉트 출처"로 경고합니다. 응답 원본 zip에는 원래 링크가 남습니다.
+   - 라이너는 출처 주소를 Google 리다이렉트 링크(`https://www.google.com/goto?url=…`)로 줍니다. 이 접두어로 시작하는 주소만 고칩니다. 링크마다 요청을 한 번 보내 302 응답의 실제 주소로 바꿔 팩트 팩에 넣습니다. 리다이렉트는 따라가지 않으므로 실제 사이트에는 접속하지 않습니다. 망 안 반입 게이트가 출처 도메인을 허용 목록과 맞춰 볼 수 있게 하려는 것입니다. 풀지 못한 링크는 그대로 두고, 반입 게이트가 "검색 리다이렉트 출처"로 경고합니다. 응답 원본 zip에는 원래 링크가 남습니다.
+   - 라이너의 근거 지문은 출처를 줄인 발췌입니다. 실제 라이너 수집(모의 모드 아님)에서는 출처 페이지를 열어 본문으로 바꿉니다. **본문을 제대로 얻은 경우에만** 바꾸고, 아니면 라이너 발췌를 그대로 둡니다. 바꾸는 조건은 모두 만족해야 합니다.
+     - 응답이 200이고 HTML이나 텍스트입니다. 봇 차단(403), 오류 페이지, PDF는 제외합니다.
+     - 스크립트·메뉴·머리말·꼬리말을 뺀 본문이 400자 이상이고 발췌보다 깁니다.
+     - 발췌 내용의 60% 이상이 그 본문에 있습니다. 메뉴만 나오는 페이지(본문을 iframe·스크립트로 그리는 법령·기관 사이트)나 다른 글로 바뀐 페이지를 거릅니다.
+     - 본문이 20,000자(계약 상한)를 넘으면 발췌가 나오는 곳을 중심으로 잘라 넣습니다. 응답 원본 zip에는 원래 발췌가 남습니다. CLI `--no-fulltext`로 끌 수 있습니다.
 3. **내려받기:** 정규화 해시를 붙인 팩트 팩 묶음을 받습니다.
    - 계약 검증을 통과한 것만 내려받을 수 있습니다.
    - 응답 원본은 감사용 `…_raw_responses.zip`으로 따로 받을 수 있습니다. 망 안으로 들일 필요는 없습니다.
@@ -57,7 +62,7 @@ git pull && uv tool install --reinstall ./external
 
 ```bash
 factgate-external validate ob-….json                         # 검증만 (주장 수, 예상 시간·비용)
-factgate-external collect ob-….json --out fp.json [--mock] [--raw-zip raw.zip] [--concurrency N]
+factgate-external collect ob-….json --out fp.json [--mock] [--raw-zip raw.zip] [--concurrency N] [--no-fulltext]
 factgate-external status                                     # 수집기 모드와 설정
 factgate-external ui [--port 8502] [--host 127.0.0.1] [--no-browser]
 ```
@@ -109,6 +114,7 @@ factgate_external/
   collectors.py  LinerCollector / MockCollector — 어댑터라 다른 리서치 API로 바꿔 끼울 수 있음
   runner.py      수집 실행기 (동시성, 재시도, 취소, 이어 하기), 예상 시간·비용
   redirects.py   출처의 검색 리다이렉트 링크를 실제 주소로 풀기
+  fulltext.py    근거 지문(발췌)을 출처 본문으로 바꾸기 (제대로 얻은 것만)
   service.py     반출 묶음 검증, 팩트 팩 묶음 만들기, 응답 원본 zip
   config.py      환경 변수
   cli.py         factgate-external

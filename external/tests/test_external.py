@@ -321,8 +321,10 @@ class RedirectSession:
 def test_redirect_link_detection():
     from factgate_external.redirects import is_redirect_link
     assert is_redirect_link(GOTO)
-    assert is_redirect_link("https://www.google.co.kr/url?q=x")
-    assert is_redirect_link("https://vertexaisearch.cloud.google.com/grounding-api-redirect/AbC")
+    # https://www.google.com/goto?url= 로 시작하는 주소만 고친다
+    assert not is_redirect_link("https://www.google.co.kr/url?q=x")
+    assert not is_redirect_link("https://vertexaisearch.cloud.google.com/grounding-api-redirect/AbC")
+    assert not is_redirect_link("http://www.google.com/goto?url=x")
     assert not is_redirect_link("https://www.google.com/search?q=x")
     assert not is_redirect_link("https://www.law.go.kr/법령/금융소비자보호법")
     assert not is_redirect_link("https://notgoogle.com/goto?url=x")
@@ -362,3 +364,90 @@ def test_runner_resolves_links_and_keeps_raw(monkeypatch):
     # 풀기 중 예상 못 한 오류가 나도 주장은 실패하지 않는다
     monkeypatch.setattr(LinkResolver, "apply", lambda self, pack: 1 / 0)
     assert {s.status for s in run_collect(claims(2), LinkCollector({}), resolver=res, sleep=lambda s: None)} == {"done"}
+
+
+# ---------------- 근거 지문을 출처 본문으로 ----------------
+
+ARTICLE = "금융소비자보호법 제19조는 설명의무를 정한다. 판매업자는 중요한 사항을 이해할 수 있도록 설명해야 한다. " * 12
+EXCERPT = "판매업자는 중요한 사항을 이해할 수 있도록 설명해야 한다"
+
+
+class PageSession:
+    """url → (상태, Content-Type, 본문)을 돌려주는 가짜. 실제 네트워크를 쓰지 않는다."""
+
+    def __init__(self, table):
+        self.table, self.calls = table, []
+
+    def get(self, url, timeout, stream, headers):
+        self.calls.append(url)
+        item = self.table.get(url, (404, "text/html", ""))
+        if isinstance(item, Exception):
+            raise item
+        code, ctype, body = item
+
+        class R:
+            status_code = code
+            headers = {"Content-Type": ctype}
+            encoding = "utf-8"
+            apparent_encoding = "utf-8"
+            def iter_content(self, n): yield body.encode("utf-8")
+            def close(self): pass
+        return R()
+
+
+def _page(body):
+    return f"<html><head><script>var x=1</script></head><body><nav>홈 메뉴 로그인</nav><article><p>{body}</p></article><footer>저작권</footer></body></html>"
+
+
+def test_fulltext_replaces_only_when_page_really_has_excerpt():
+    from factgate_external.fulltext import FullTextFetcher
+    menu = "<html><body>" + "<p>공지사항 자료실 정책마당 알림마당 기관소개</p>" * 40 + "</body></html>"
+    s = PageSession({
+        "https://ok.kr/a": (200, "text/html; charset=utf-8", _page(ARTICLE)),
+        "https://menu.kr/a": (200, "text/html", menu),                   # 본문 없이 메뉴만
+        "https://block.kr/a": (403, "text/html", _page(ARTICLE)),        # 봇 차단
+        "https://pdf.kr/a": (200, "application/pdf", ARTICLE),           # HTML 아님
+        "https://short.kr/a": (200, "text/html", _page(EXCERPT)),        # 본문이 너무 짧음
+        "https://err.kr/a": requests.ConnectionError("x"),
+    })
+    f = FullTextFetcher(session=s)
+    ev = [{"num": i, "content": EXCERPT, "source_url": u} for i, u in enumerate(
+        ["https://ok.kr/a", "https://menu.kr/a", "https://block.kr/a", "https://pdf.kr/a",
+         "https://short.kr/a", "https://err.kr/a", "https://none.kr/a", "ftp://x/a"], 1)]
+    pack = {"evidence": ev}
+    assert f.apply(pack) == 1
+    full = ev[0]["content"]
+    assert EXCERPT in full and len(full) > len(EXCERPT) * 5
+    assert "var x" not in full and "로그인" not in full and "저작권" not in full
+    assert all(e["content"] == EXCERPT for e in ev[1:])       # 못 얻으면 라이너 발췌 그대로
+    f.apply(pack)
+    assert s.calls.count("https://ok.kr/a") == 1               # 같은 주소는 한 번만 연다
+    assert "ftp://x/a" not in s.calls
+
+
+def test_fulltext_windows_long_page_around_excerpt():
+    from factgate_external.fulltext import CONTENT_LIMIT, FullTextFetcher
+    body = "가나다라마바사 " * 3000 + EXCERPT + " 아자차카타파하" * 3000
+    f = FullTextFetcher(session=PageSession({"https://long.kr/a": (200, "text/plain", body)}))
+    out = f.full_text("https://long.kr/a", EXCERPT)
+    assert out and len(out) == CONTENT_LIMIT and EXCERPT in out
+
+
+def test_runner_fulltext_off_by_default_and_failures_keep_excerpt(monkeypatch):
+    from factgate_external.fulltext import FullTextFetcher
+
+    class PageCollector(ScriptedCollector):
+        def ask(self, text, lang, mode):
+            data = {"answer": text, "references": [{"title": "t", "url": "https://ok.kr/a", "date": "", "searchQuery": ""}],
+                    "chunks": [{"num": 1, "content": EXCERPT, "sourceUrl": "https://ok.kr/a", "sourceTitle": "t"}]}
+            return collectors.RawResponse(data, json.dumps(data))
+
+    sess = PageSession({"https://ok.kr/a": (200, "text/html", _page(ARTICLE))})
+    plain = run_collect(claims(1), PageCollector({}), resolver=None, sleep=lambda s: None)
+    assert plain[0].pack["evidence"][0]["content"] == EXCERPT and not sess.calls
+    st = run_collect(claims(1), PageCollector({}), resolver=None, fulltext=FullTextFetcher(session=sess), sleep=lambda s: None)
+    assert st[0].status == "done" and len(st[0].pack["evidence"][0]["content"]) > len(EXCERPT)
+    assert st[0].raw["chunks"][0]["content"] == EXCERPT       # 응답 원본은 바꾸지 않는다
+    monkeypatch.setattr(FullTextFetcher, "apply", lambda self, pack: 1 / 0)
+    st = run_collect(claims(1), PageCollector({}), resolver=None, fulltext=FullTextFetcher(session=sess), sleep=lambda s: None)
+    assert st[0].status == "done" and st[0].pack["evidence"][0]["content"] == EXCERPT

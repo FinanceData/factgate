@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import __version__
 from .config import get_collector, settings
+from .fulltext import FullTextFetcher
 from .runner import estimate, run_collect
 from .service import BundleError, dumps, finalize, pack_ttl, parse_json, raw_zip, summarize, validate_outbound
 
@@ -84,7 +85,8 @@ def cmd_collect(a) -> int:
     cancel = threading.Event()
     try:
         states = run_collect(b["claims"], collector, pack_ttl(b, s.ttl_days),
-                             concurrency=a.concurrency or s.concurrency, on_update=show, cancel=cancel)
+                             concurrency=a.concurrency or s.concurrency, on_update=show, cancel=cancel,
+                             fulltext=None if a.mock or a.no_fulltext or collector.name != "liner" else FullTextFetcher())
     except KeyboardInterrupt:
         cancel.set()
         print("중지했습니다. 파일은 만들지 않았습니다.", file=sys.stderr)
@@ -126,6 +128,7 @@ def main(argv=None) -> int:
     p.add_argument("--mock", action="store_true", help="키가 있어도 모의 수집기 사용")
     p.add_argument("--raw-zip", help="감사용 응답 원본 zip (선택)")
     p.add_argument("--concurrency", type=int, default=0)
+    p.add_argument("--no-fulltext", action="store_true", help="근거 지문을 출처 본문으로 바꾸지 않고 라이너 발췌 그대로 둠")
 
     sub.add_parser("status", help="수집기 모드와 설정")
     a = ap.parse_args(argv)
