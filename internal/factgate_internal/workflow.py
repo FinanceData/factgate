@@ -19,7 +19,7 @@ from .extract import extract_from_blocks
 from .gates import (batch_check, export_outbound, inbound_bundle_check, inbound_check, load_allowed_domains,
                     outbound_check)
 from .ingest import IngestError, ingest_bytes
-from .llm import LocalLLM, get_llm, llm_from_config, normalize_base_url
+from .llm import LLMConfigError, LocalLLM, check_model_roles, get_llm, llm_from_config, model_capabilities, normalize_base_url
 from .models import Claim, FactPack, MappingRow, OutboundClaim, new_id
 from .store import Store, dumps, loads
 from .synthesize import SynthOptions, synthesize
@@ -400,6 +400,10 @@ class FactGate:
                "embed_model": (embed_model or "").strip(),
                "allowed_hosts": sorted({h.strip().lower() for h in allowed_hosts or [] if h.strip()})}
         llm = llm_from_config(cfg)  # 망 밖 주소면 여기서 LLMConfigError, 저장하지 않는다
+        if llm is not None:
+            # 임베딩 전용 모델을 채팅 모델로 고르는 실수를 막는다(Ollama가 능력 정보를 줄 때만)
+            if problems := check_model_roles(model_capabilities(llm.base_url), llm.model, llm.embed_model):
+                raise LLMConfigError("; ".join(problems))
         self.s.home.mkdir(parents=True, exist_ok=True)
         self.s.llm_config_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding="utf-8")
         with self.store.tx() as c:

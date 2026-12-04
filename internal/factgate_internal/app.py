@@ -18,7 +18,8 @@ from factgate_internal import sessions
 
 from factgate_internal.config import PACKAGE_ROOT, Settings
 from factgate_internal.contracts import ContractError
-from factgate_internal.llm import LLMConfigError, LLMError, is_internal_host, list_models, normalize_base_url
+from factgate_internal.llm import (LLMConfigError, LLMError, is_internal_host, list_models, model_capabilities,
+                                  normalize_base_url)
 from factgate_internal.store import loads
 from factgate_internal.synthesize import SynthOptions
 from factgate_internal.users import AuthError, add_user, authenticate, has_users, list_users
@@ -137,6 +138,8 @@ with st.sidebar:
     if fg.llm:
         stt = fg.llm.status()
         st.write("로컬 LLM:", f"`{fg.llm.model}`", "✅" if stt["ok"] else "⚠️ 연결 안 됨")
+        for problem in stt.get("problems", []):
+            st.error(problem)
         st.caption(fg.llm.base_url)
         st.write("임베딩:", f"`{fg.llm.embed_model}`" if fg.llm.embed_model else "없음")
     else:
@@ -165,18 +168,25 @@ with st.sidebar:
                     allowed.add(host)
             if st.button("모델 목록 불러오기", disabled=not base, on_click=keep_open):
                 try:
-                    ss.llm_models = (base, list_models(base, list(allowed)))
+                    ss.llm_models = (base, list_models(base, list(allowed)), model_capabilities(base))
                     if not ss.llm_models[1]:
                         st.warning("서버에 모델이 없습니다")
                 except (LLMConfigError, LLMError) as e:
                     ss.pop("llm_models", None)
                     st.error(str(e))
-            models = ss.llm_models[1] if ss.get("llm_models") and ss.llm_models[0] == base else []
-            if models:
-                cur = fg.llm.model if fg.llm and fg.llm.model in models else models[0]
-                model = st.selectbox("채팅 모델", models, index=models.index(cur), on_change=keep_open)
-                emb_opts = ["(없음)"] + models
-                cur_e = fg.llm.embed_model if fg.llm and fg.llm.embed_model in models else "(없음)"
+            loaded = ss.get("llm_models") if ss.get("llm_models") and ss.llm_models[0] == base else None
+            models = loaded[1] if loaded else []
+            caps = loaded[2] if loaded and len(loaded) > 2 else {}
+            # Ollama가 능력 정보를 주면 채팅 칸엔 채팅 모델만, 임베딩 칸엔 임베딩 모델만 보인다(모르면 모두)
+            chat_models = [m for m in models if m not in caps or "completion" in caps[m]]
+            embed_models = [m for m in models if m not in caps or "embedding" in caps[m]]
+            if models and not chat_models:
+                st.error("채팅을 지원하는 모델이 없습니다. 서버에 채팅 모델을 받아 두세요")
+            if chat_models:
+                cur = fg.llm.model if fg.llm and fg.llm.model in chat_models else chat_models[0]
+                model = st.selectbox("채팅 모델", chat_models, index=chat_models.index(cur), on_change=keep_open)
+                emb_opts = ["(없음)"] + embed_models
+                cur_e = fg.llm.embed_model if fg.llm and fg.llm.embed_model in embed_models else "(없음)"
                 embed = st.selectbox("임베딩 모델 (원문 유사도 점검용, 선택)", emb_opts, index=emb_opts.index(cur_e),
                                      on_change=keep_open)
                 if st.button("저장하고 연결", type="primary"):

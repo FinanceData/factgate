@@ -81,6 +81,8 @@ class LocalLLM:
                     time.sleep(self.RETRY_WAIT * (attempt + 1))
                     continue
                 raise LLMError(f"로컬 LLM 호출 실패: {e}") from e
+            except requests.HTTPError as e:
+                raise LLMError(f"로컬 LLM 호출 실패: {e.response.status_code} {_server_message(e.response)}") from e
             except (requests.RequestException, ValueError) as e:
                 raise LLMError(f"로컬 LLM 호출 실패: {e}") from e
         raise LLMError("로컬 LLM 호출 실패")
@@ -125,7 +127,9 @@ class LocalLLM:
             r.raise_for_status()
             ids = [m.get("id") for m in r.json().get("data", [])]
             return {"ok": True, "model": self.model, "embed_model": self.embed_model,
-                    "model_available": self.model in ids if ids else None}
+                    "model_available": self.model in ids if ids else None,
+                    "problems": check_model_roles(model_capabilities(self.base_url, timeout=5),
+                                                  self.model, self.embed_model)}
         except (requests.RequestException, ValueError) as e:
             return {"ok": False, "model": self.model, "embed_model": self.embed_model, "error": str(e)}
 
@@ -149,6 +153,41 @@ def normalize_base_url(url: str) -> str:
 
 def env_allowed_hosts() -> list[str]:
     return [h.strip().lower() for h in os.environ.get("FACTGATE_LLM_ALLOWED_HOSTS", "").split(",") if h.strip()]
+
+
+def _server_message(r) -> str:
+    """오류 응답에서 서버가 준 설명을 꺼낸다(예: Ollama의 '"x" does not support chat')."""
+    try:
+        err = r.json().get("error")
+        return str(err.get("message") if isinstance(err, dict) else err or r.text)[:300]
+    except ValueError:
+        return (r.text or r.reason or "")[:300]
+
+
+def model_capabilities(base_url: str, timeout: int = 10) -> dict[str, set[str]]:
+    """Ollama라면 모델별 능력(completion=채팅, embedding=임베딩)을 돌려준다. 모르면 빈 dict.
+
+    OpenAI 호환 /models 에는 능력 정보가 없어 Ollama 고유 /api/tags 를 읽는다. 다른 서버면 조용히 빈 dict.
+    망 안 주소 검사는 호출하는 쪽(list_models·LocalLLM)에서 이미 했다고 본다.
+    """
+    root = normalize_base_url(base_url)[: -len("/v1")]
+    try:
+        r = requests.get(f"{root}/api/tags", timeout=timeout)
+        r.raise_for_status()
+        return {m["name"]: set(m["capabilities"]) for m in r.json().get("models", [])
+                if m.get("name") and isinstance(m.get("capabilities"), list)}
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        return {}
+
+
+def check_model_roles(caps: dict[str, set[str]], model: str, embed_model: str | None) -> list[str]:
+    """채팅 모델이 채팅을, 임베딩 모델이 임베딩을 지원하는지. 능력 정보가 없는 모델은 통과."""
+    problems = []
+    if model in caps and "completion" not in caps[model]:
+        problems.append(f"'{model}'는 채팅을 지원하지 않는 모델입니다(임베딩 전용?). 채팅 모델을 고르세요")
+    if embed_model and embed_model in caps and "embedding" not in caps[embed_model]:
+        problems.append(f"'{embed_model}'는 임베딩을 지원하지 않는 모델입니다")
+    return problems
 
 
 def list_models(base_url: str, allowed_hosts: list[str] | None = None, timeout: int = 10) -> list[str]:

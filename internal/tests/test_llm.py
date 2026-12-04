@@ -167,3 +167,31 @@ def test_post_retries_dropped_connection(monkeypatch):
     with pytest.raises(LLMError):
         llm._post("/x", {})
     assert len(calls) == 3   # 처음 + 재시도 2번
+
+
+def test_model_roles_and_server_error(fg, users, monkeypatch):
+    """임베딩 전용 모델을 채팅 모델로 저장하지 못하고, 서버 오류 설명이 메시지에 들어간다."""
+    from factgate_internal import llm as m
+    from factgate_internal.llm import check_model_roles
+    caps = {"qwen3.8:27b": {"completion", "tools"}, "qwen3-embedding:8b": {"embedding", "tools"}}
+    assert check_model_roles(caps, "qwen3.8:27b", "qwen3-embedding:8b") == []
+    assert check_model_roles(caps, "qwen3-embedding:8b", None)            # 채팅 불가
+    assert check_model_roles(caps, "qwen3.8:27b", "qwen3.8:27b")          # 임베딩 불가
+    assert check_model_roles({}, "anything", "x") == []                   # 능력 정보 없으면 통과
+
+    monkeypatch.setattr(m, "model_capabilities", lambda base, timeout=10: caps)
+    import factgate_internal.workflow as wf
+    monkeypatch.setattr(wf, "model_capabilities", lambda base, timeout=10: caps)
+    _, sec = users
+    with pytest.raises(LLMConfigError):
+        fg.set_llm(sec, "http://localhost:11434/v1", "qwen3-embedding:8b", "qwen3-embedding:8b")
+    assert not fg.s.llm_config_path.exists()
+    assert fg.set_llm(sec, "http://localhost:11434/v1", "qwen3.8:27b", "qwen3-embedding:8b").model == "qwen3.8:27b"
+
+    class Bad:
+        status_code, reason, text = 400, "Bad Request", ""
+        def json(self): return {"error": {"message": '"qwen3-embedding:8b" does not support chat'}}
+        def raise_for_status(self): raise m.requests.HTTPError("400", response=self)
+    monkeypatch.setattr(m.requests, "post", lambda *a, **k: Bad())
+    with pytest.raises(LLMError, match="does not support chat"):
+        LocalLLM("http://localhost:11434/v1", "qwen3-embedding:8b").chat("s", "u")
