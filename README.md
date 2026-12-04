@@ -2,14 +2,15 @@
 
 **망분리 환경용 외부 지식 반입 파이프라인.** 실제 문서는 망 안에 두고, 로컬 LLM이 만든 *합성 주장*만 밖으로 보내 외부에서 검증받은 뒤, 그 검증에 쓰인 *근거(팩트 팩)*만 다시 들여와 실제 문서를 점검합니다.
 
-> 현재 단계: **M2 완료** (Vercel 배포 전). 내부 도구(파이썬: 문서 수집, SQLite, 감사 로그, 역할별 승인, 로컬 LLM)와 외부 도구(Next.js: 묶음 검증, 근거 수집, 팩트 팩 생성, 모의 모드, Basic 인증)를 만들고, 둘이 계약 파일로 이어지는 것을 CI 연동 테스트로 확인합니다. 요구사항 전체는 [`docs/PRD.md`](docs/PRD.md)에 있습니다.
+> 현재 단계: **M2 완료**. 내부 도구(문서 수집, SQLite, 감사 로그, 역할별 승인, 로컬 LLM)와 외부 도구(묶음 검증, 근거 수집, 팩트 팩 생성, 모의 모드)를 둘 다 파이썬으로 만들어 각각 `uv tool install` 한 줄로 설치하고, 둘이 계약 파일로 이어지는 것을 CI 연동 테스트로 확인합니다. 요구사항 전체는 [`docs/PRD.md`](docs/PRD.md)에 있습니다.
 
 ```bash
 uv tool install "git+https://github.com/FinanceData/factgate#subdirectory=internal"   # 망 안 도구 설치 (망 안 PC는 오프라인 꾸러미)
 factgate-internal ui            # 화면 열기 (처음이면 보안 담당자 계정부터)
 factgate-internal demo          # 샘플 6건을 반출 → 모의 수집 → 반입 → 대조까지 한 번에
-(cd external && npm install && npm run dev)   # 망 밖 도구 (키 없으면 모의 모드)
-bash scripts/interop.sh         # 파이썬 반출 → TS 수집 → 파이썬 반입·대조 연동 테스트
+uv tool install "git+https://github.com/FinanceData/factgate#subdirectory=external"   # 망 밖 도구 설치 (인터넷 PC)
+factgate-external ui            # 반출 묶음 올리기 → 근거 수집 → 팩트 팩 받기 (키 없으면 모의 모드)
+bash scripts/interop.sh         # 내부 반출 → 외부 수집 → 내부 반입·대조 연동 테스트
 ```
 
 망 안 PC에는 인터넷이 없으므로 uv·파이썬·의존성을 담은 **오프라인 설치 꾸러미**(zip)를 들여보내 `install.cmd` 한 번으로 설치합니다. 자세한 방법은 [internal/README.md](internal/README.md#설치와-실행)에 있습니다.
@@ -19,7 +20,7 @@ bash scripts/interop.sh         # 파이썬 반출 → TS 수집 → 파이썬 �
 </p>
 
 📊 **인터랙티브 인포그래픽**: [`docs/architecture.html`](docs/architecture.html)
-GitHub는 HTML 파일을 화면에 그려주지 않습니다. 저장소를 내려받아 브라우저로 열거나, 외부 도구를 Vercel에 배포한 뒤 `/architecture` 경로에서 보세요.
+GitHub는 HTML 파일을 화면에 그려주지 않습니다. 저장소를 내려받아 브라우저로 여세요.
 
 ---
 
@@ -40,13 +41,13 @@ FactGate는 이 둘 사이에 **게이트 두 개**를 둡니다. 밖으로는 �
 
 | | 🔵 **FactGate Internal** (내부 도구) | 🟢 **FactGate External** (외부 도구) |
 | --- | --- | --- |
-| 위치 | 망 안, 온프레미스 서버 | 망 밖, **Vercel** |
+| 위치 | 망 안, 온프레미스 서버·PC | 망 밖, **인터넷이 되는 PC** |
 | 하는 일 | 문서에서 주장 추출 → **로컬 LLM으로 합성 데이터 생성** → 반출 게이트 → (돌아온 근거) 반입 게이트 → 원문과 대조 | 합성 주장 묶음을 받아 외부 리서치 API(라이너)로 근거 수집 → 팩트 팩 생성 |
 | 아는 것 | 원문, 대응표, 어떤 주장이 미끼인지 | 합성 주장과 팩트 팩**뿐** |
 | LLM | 로컬 LLM (Ollama / vLLM 등 OpenAI 호환) | 없음 |
 | 네트워크 | 외부 연결 없음 | 라이너 API만 |
 | 저장 | SQLite · 벡터 DB · 해시 체인 감사 로그 | **무상태** (아무것도 저장하지 않음) |
-| 기술 | Python · Streamlit · CLI · Docker Compose | Next.js · TypeScript · Vercel Functions |
+| 기술 | Python · Streamlit · CLI · `uv tool` (오프라인 꾸러미) | Python · Streamlit · CLI · `uv tool` |
 
 두 도구는 코드로 연결되지 않습니다. **JSON 파일 두 개**만 조직의 기존 망연계 시스템으로 옮깁니다.
 
@@ -61,7 +62,7 @@ flowchart LR
         H --> V["검토 뷰어"]
         M[("원문 · 대응표<br/>감사 로그")]
     end
-    subgraph EX["🟢 망 밖 · FactGate External (Vercel)"]
+    subgraph EX["🟢 망 밖 · FactGate External (인터넷 PC)"]
         direction TB
         E["묶음 검증"] --> F["근거 수집<br/>라이너 API"]
         F --> P["팩트 팩 생성"]
@@ -80,7 +81,7 @@ sequenceDiagram
     actor W as 작성자
     participant I as Internal (망 안)
     actor S as 보안 담당자
-    participant X as External (Vercel)
+    participant X as External (망 밖 PC)
     participant L as 라이너 API
 
     W->>I: 보고서 업로드
@@ -146,11 +147,11 @@ factgate/
 ├── README.md
 ├── docs/
 │   ├── PRD.md                  # 구현 요구사항
-│   ├── architecture.html       # 인포그래픽 (Vercel /architecture로도 제공)
+│   ├── architecture.html       # 인포그래픽
 │   └── assets/architecture.svg # 이 README의 구성도
-├── contracts/                  # 두 도구가 공유하는 JSON Schema + 예시 + 정규화 해시 (Python·TS)
+├── contracts/                  # 두 도구가 공유하는 JSON Schema + 예시 + 정규화 해시 기준값
 ├── internal/                   # FactGate Internal — 망 안, Python (프로토타입 이식 완료)
-└── external/                   # FactGate External — 망 밖, Next.js → Vercel
+└── external/                   # FactGate External — 망 밖 인터넷 PC, Python
 ```
 
 각 폴더의 README: [contracts](contracts/README.md) · [internal](internal/README.md) · [external](external/README.md)
@@ -159,17 +160,17 @@ factgate/
 
 | | Internal | External |
 | --- | --- | --- |
-| 방식 | `uv tool install` 한 줄. 망 안 PC는 오프라인 꾸러미(uv·파이썬·휠)를 풀고 `install.cmd` 한 번 | Vercel, Root Directory `external/` |
-| 필수 설정 | `FACTGATE_LLM_URL`, `FACTGATE_LLM_MODEL`, `FACTGATE_EMBED_MODEL` | `LINER_API_KEY` (없으면 모의 모드), `FACTGATE_ACCESS_TOKEN` |
+| 방식 | `uv tool install` 한 줄. 망 안 PC는 오프라인 꾸러미(uv·파이썬·휠)를 풀고 `install.cmd` 한 번 | 인터넷 PC에서 `uv tool install` 한 줄. 서버 배포 없음 |
+| 필수 설정 | `FACTGATE_LLM_URL`, `FACTGATE_LLM_MODEL`, `FACTGATE_EMBED_MODEL` | `LINER_API_KEY` (없으면 모의 모드, 화면에서 넣어도 됨) |
 | 데모 | 로컬 LLM 없이 규칙 기반 + 모의 응답으로 끝까지 실행 | 키 없이 모의 모드로 끝까지 실행 |
 
 ## MVP 로드맵 (6주)
 
 | 주차 | 마일스톤 |
 | --- | --- |
-| 1 | **M0** 모노레포, 데이터 계약(JSON Schema), 파이썬·TS 해시 일치 테스트 |
+| 1 | **M0** 모노레포, 데이터 계약(JSON Schema), 해시 기준값 테스트 |
 | 2–3 | **M1** Internal 반출 측: 수집·추출·합성·미끼·반출 게이트, 로컬 LLM, 감사 로그 |
-| 4 | **M2** External: Next.js, 라이너·모의 수집기, Vercel 배포 |
+| 4 | **M2** External: 라이너·모의 수집기, 3단계 화면, `uv tool` 설치 |
 | 5 | **M3** Internal 반입 측: 반입 게이트, 대조 판정, 벡터 DB, 문서 뷰어 |
 | 6 | **M4** 수동 망연계로 한 사이클 완주, 재식별률·커버리지 측정 |
 

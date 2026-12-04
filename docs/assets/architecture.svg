@@ -34,8 +34,8 @@
   <text x="618" y="113" class="zs" text-anchor="middle">수동 파일 이동</text>
 
   <rect x="688" y="52" width="296" height="490" rx="16" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
-  <text x="706" y="80" class="zone" fill="#047857">망 밖 · Vercel</text>
-  <text x="706" y="98" class="zs">FactGate External · Next.js · 무상태</text>
+  <text x="706" y="80" class="zone" fill="#047857">망 밖 · 인터넷 PC</text>
+  <text x="706" y="98" class="zs">FactGate External · Python · uv tool · 무상태</text>
 
   <!-- Internal: outbound row -->
   <g>
@@ -116,13 +116,13 @@
   </g>
   <g>
     <rect x="706" y="212" width="262" height="68" rx="10" fill="#fff" stroke="#6EE7B7"/>
-    <text x="718" y="237" class="t">근거 수집 · /api/collect</text>
-    <text x="718" y="259" class="s">주장 1건 = 함수 1회 · 동시성 3</text>
+    <text x="718" y="237" class="t">근거 수집</text>
+    <text x="718" y="259" class="s">주장 1건 = 호출 1회 · 동시성 3 · 재시도 2회</text>
     <text x="718" y="273" class="s">Collector 어댑터 (라이너 / 모의)</text>
   </g>
   <g>
     <rect x="706" y="300" width="262" height="68" rx="10" fill="#fff" stroke="#6EE7B7"/>
-    <text x="718" y="325" class="t">팩트 팩 생성 · /api/finalize</text>
+    <text x="718" y="325" class="t">팩트 팩 생성 · 내려받기</text>
     <text x="718" y="347" class="s">근거 지문 · 출처 · 발행일 · 유효기간</text>
     <text x="718" y="361" class="s">정규화 해시 (P1: 서명)</text>
   </g>
@@ -136,7 +136,7 @@
 
   <rect x="706" y="480" width="262" height="44" rx="10" fill="#fff" stroke="#A7F3D0"/>
   <text x="722" y="499" class="s" font-weight="700" fill="#047857" style="fill:#047857">무상태 · 원문 없음 · 미끼를 모름</text>
-  <text x="722" y="515" class="s">API 키는 Vercel 환경변수에만</text>
+  <text x="722" y="515" class="s">API 키는 그 PC에만, 저장하지 않음</text>
 
   <!-- Cross-boundary arrows -->
   <line x1="532" y1="159" x2="704" y2="159" stroke="#2563EB" stroke-width="2.4" marker-end="url(#ahb)"/>

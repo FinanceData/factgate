@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# 연동 테스트: 내부 도구(파이썬)가 만든 반출 묶음 → 외부 도구(TS) 모의 수집 → 내부 도구 반입·대조.
+# 연동 테스트: 내부 도구가 만든 반출 묶음 → 외부 도구 모의 수집 → 내부 도구 반입·대조.
 # 기대값: 가상 보고서 6건의 오류 6개가 모두 "불일치 의심", 감사 로그 검증 통과.
-# factgate-internal 명령이 PATH에 있어야 한다 (pip install -e internal 또는 uv tool install ./internal).
+# factgate-internal, factgate-external 명령이 PATH에 있어야 한다 (uv tool install ./internal, uv tool install ./external).
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$(mktemp -d)
@@ -15,7 +15,7 @@ fg synthesize --seed 7 >/dev/null
 AP=$(echo "ci-security-pw" | fg approve --gate out --ids all --approver sec --ack-warn --password-stdin | awk '{print $NF}')
 fg export --approval "$AP" >/dev/null
 OB=$(ls "$WORK"/home/outbox/ob-*.json)
-node "$ROOT/external/scripts/collect-mock.ts" "$OB" "$WORK/fp.json"
+factgate-external collect "$OB" --out "$WORK/fp.json" --mock
 fg receive "$WORK/fp.json"
 AP_IN=$(echo "ci-security-pw" | fg approve --gate in --ids all --approver sec --ack-warn --password-stdin | awk '{print $NF}')
 OUT=$(fg apply --approval "$AP_IN" --report "$WORK/report.md")

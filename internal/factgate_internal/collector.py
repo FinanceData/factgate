@@ -1,7 +1,7 @@
 """3단계(망 밖): 반출 주장을 외부 리서치 API로 검증하고 팩트 팩을 만든다.
 
-이 모듈은 FactGate External(Next.js, /external)이 생기기 전까지 쓰는 파이썬 참조 구현이다.
-데모와 종단 테스트에서 망 밖 단계를 흉내 내는 데 쓰고, 외부 도구는 같은 규칙을 TypeScript로 옮긴다.
+이 모듈은 망 안 화면의 데모(③ 외부 수집)와 종단 테스트에서 망 밖 단계를 흉내 내는 참조 구현이다.
+운영에서는 망 밖 인터넷 PC의 FactGate External(external/, factgate-external)이 같은 규칙으로 수집한다.
 
 - LinerCollector: 라이너 Search Agent API (POST /api/v1/agents/search, stream:false)
 - MockCollector: API 키 없이 데모용 모의 응답을 돌려준다 (data/mock_liner_responses.json)
@@ -138,7 +138,7 @@ def auto_tags(text: str) -> list[str]:
     return [t for t, kws in TAG_RULES.items() if any(k in text for k in kws)] or ["미분류"]
 
 
-# 계약 스키마 상한. 외부 응답 크기는 우리가 정할 수 없으므로 잘라서 맞춘다 (external/lib/factpack.ts와 같은 규칙)
+# 계약 스키마 상한. 외부 응답 크기는 우리가 정할 수 없으므로 잘라서 맞춘다 (external/factgate_external/factpack.py와 같은 규칙)
 LIMITS = {"claim_text": 500, "answer": 20000, "items": 50, "content": 20000, "url": 2048, "title": 500, "query": 500}
 _DATE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:$|[T ])")
 

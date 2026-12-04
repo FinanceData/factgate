@@ -212,7 +212,7 @@ with t2:
 
 # ---------------- ③ 외부 수집 (참조 구현) ----------------
 with t3:
-    st.info("이 단계는 실제로는 망 밖 PC에서 FactGate External(Vercel)로 합니다. 여기서는 데모용 파이썬 참조 구현을 씁니다.")
+    st.info("이 단계는 실제로는 망 밖 인터넷 PC에서 FactGate External(factgate-external)로 합니다. 여기서는 데모용 파이썬 참조 구현을 씁니다.")
     up = st.file_uploader("반출 묶음 (outbound bundle)", type=["json"], key="ob_up")
     if up and st.button("모의 수집 실행"):
         try:

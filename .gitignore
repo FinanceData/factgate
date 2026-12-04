@@ -4,13 +4,8 @@ __pycache__/
 *.egg-info/
 .venv/
 work/
-node_modules/
-.next/
-.vercel/
 .env*
 !.env.example
 factgate-home/
 factgate-demo/
-next-env.d.ts
-*.tsbuildinfo
 build/

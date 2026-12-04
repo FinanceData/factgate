@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "factgate-external"
+version = "0.2.0"
+description = "FactGate External: 망 밖 인터넷 PC에서 반출 묶음의 근거를 모아 팩트 팩 묶음을 만드는 도구"
+requires-python = ">=3.11"
+dependencies = [
+  "requests>=2.31",
+  "jsonschema>=4.21",
+  "streamlit>=1.40",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+factgate-external = "factgate_external.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["factgate_external*"]
+
+# 화면·계약 스키마·모의 응답을 함께 설치한다 (uv tool install 한 번으로 끝나게)
+[tool.setuptools.package-data]
+factgate_external = ["app.py", "data/*.json", "schemas/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

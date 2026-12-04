@@ -25,59 +25,32 @@ jobs:
           python contracts/tools/make_examples.py
           git diff --exit-code contracts/examples
 
-  contracts:
-    name: Contracts (TypeScript)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: contracts
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22.x"
-          cache: npm
-          cache-dependency-path: contracts/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-
   external:
-    name: External (Next.js)
+    name: External (Python)
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: external
+    strategy:
+      matrix:
+        python: ["3.11", "3.13"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-python@v5
         with:
-          node-version: "22.x"
-          cache: npm
-          cache-dependency-path: external/package-lock.json
-      - run: npm ci
-      - name: 계약·모의 응답·인포그래픽 사본이 원본과 같은지 확인
-        run: npm run sync:check
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+          python-version: ${{ matrix.python }}
+      - run: pip install -e "external[dev]"
+      - name: 테스트 (패키지 안 계약·모의 응답 사본이 원본과 같은지 포함)
+        run: pytest -q external
 
   interop:
-    name: 연동 (Python → TS → Python)
+    name: 연동 (Internal → External → Internal)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22.x"
-          cache: npm
-          cache-dependency-path: external/package-lock.json
       - uses: astral-sh/setup-uv@v6
       - name: 사용자와 같은 방식으로 설치 (uv tool install, 저장소 밖에서도 동작하는지)
-        run: uv tool install ./internal
-      - run: npm ci
-        working-directory: external
+        run: |
+          uv tool install ./internal
+          uv tool install ./external
       - run: bash scripts/interop.sh

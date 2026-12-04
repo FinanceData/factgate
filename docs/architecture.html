@@ -191,8 +191,8 @@
   <text x="618" y="113" class="zs" text-anchor="middle">수동 파일 이동</text>
 
   <rect x="688" y="52" width="296" height="490" rx="16" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
-  <text x="706" y="80" class="zone" fill="#047857">망 밖 · Vercel</text>
-  <text x="706" y="98" class="zs">FactGate External · Next.js · 무상태</text>
+  <text x="706" y="80" class="zone" fill="#047857">망 밖 · 인터넷 PC</text>
+  <text x="706" y="98" class="zs">FactGate External · Python · uv tool · 무상태</text>
 
   <!-- Internal: outbound row -->
   <g>
@@ -273,13 +273,13 @@
   </g>
   <g>
     <rect x="706" y="212" width="262" height="68" rx="10" fill="#fff" stroke="#6EE7B7"/>
-    <text x="718" y="237" class="t">근거 수집 · /api/collect</text>
-    <text x="718" y="259" class="s">주장 1건 = 함수 1회 · 동시성 3</text>
+    <text x="718" y="237" class="t">근거 수집</text>
+    <text x="718" y="259" class="s">주장 1건 = 호출 1회 · 동시성 3 · 재시도 2회</text>
     <text x="718" y="273" class="s">Collector 어댑터 (라이너 / 모의)</text>
   </g>
   <g>
     <rect x="706" y="300" width="262" height="68" rx="10" fill="#fff" stroke="#6EE7B7"/>
-    <text x="718" y="325" class="t">팩트 팩 생성 · /api/finalize</text>
+    <text x="718" y="325" class="t">팩트 팩 생성 · 내려받기</text>
     <text x="718" y="347" class="s">근거 지문 · 출처 · 발행일 · 유효기간</text>
     <text x="718" y="361" class="s">정규화 해시 (P1: 서명)</text>
   </g>
@@ -293,7 +293,7 @@
 
   <rect x="706" y="480" width="262" height="44" rx="10" fill="#fff" stroke="#A7F3D0"/>
   <text x="722" y="499" class="s" font-weight="700" fill="#047857" style="fill:#047857">무상태 · 원문 없음 · 미끼를 모름</text>
-  <text x="722" y="515" class="s">API 키는 Vercel 환경변수에만</text>
+  <text x="722" y="515" class="s">API 키는 그 PC에만, 저장하지 않음</text>
 
   <!-- Cross-boundary arrows -->
   <line x1="532" y1="159" x2="704" y2="159" stroke="#2563EB" stroke-width="2.4" marker-end="url(#ahb)"/>
@@ -315,7 +315,7 @@
   <div class="legend">
     <span><i style="background:var(--in)"></i>망 안 · FactGate Internal</span>
     <span><i style="background:var(--br)"></i>망연계 · 기존 시스템, 수동 이동</span>
-    <span><i style="background:var(--ex)"></i>망 밖 · FactGate External (Vercel)</span>
+    <span><i style="background:var(--ex)"></i>망 밖 · FactGate External (인터넷 PC)</span>
     <span><i style="background:#1E3A8A"></i>반출 경로가 없는 내부 저장소</span>
   </div>
 </div></section>
@@ -363,7 +363,7 @@
         <dt>LLM</dt><dd>로컬 LLM (OpenAI 호환: Ollama / vLLM / LM Studio) + 로컬 임베딩</dd>
         <dt>네트워크</dt><dd>외부 연결 없음 (컨테이너 egress 차단)</dd>
         <dt>저장</dt><dd>SQLite · Chroma 벡터 DB · 해시 체인 감사 로그</dd>
-        <dt>기술</dt><dd><div class="chips"><span>Python 3.11</span><span>Streamlit</span><span>Typer CLI</span><span>Docker Compose</span></div></dd>
+        <dt>기술</dt><dd><div class="chips"><span>Python 3.11</span><span>Streamlit</span><span>CLI</span><span>uv tool</span></div></dd>
         <dt>사용자</dt><dd>작성자, 보안 담당자</dd>
       </dl>
     </div>
@@ -374,8 +374,8 @@
         <dt>데이터</dt><dd>합성 주장과 팩트 팩뿐. 원문·대응표는 존재하지 않음</dd>
         <dt>LLM</dt><dd>없음. 라이너 Search Agent API (어댑터로 교체 가능)</dd>
         <dt>네트워크</dt><dd>라이너 API 한 곳만 호출</dd>
-        <dt>저장</dt><dd>무상태. 결과는 브라우저로만 반환, 서버 로그에 주장 텍스트 없음</dd>
-        <dt>기술</dt><dd><div class="chips"><span>Next.js</span><span>TypeScript</span><span>Vercel Functions</span><span>ajv</span></div></dd>
+        <dt>저장</dt><dd>무상태. 파일·DB·로그에 쓰지 않고, 결과는 사용자가 내려받을 때만 파일이 됨</dd>
+        <dt>기술</dt><dd><div class="chips"><span>Python</span><span>Streamlit</span><span>CLI</span><span>uv tool</span></div></dd>
         <dt>사용자</dt><dd>외부 PC 운영자</dd>
       </dl>
     </div>
@@ -471,24 +471,24 @@
 </div></section>
 
 <section id="deploy"><div class="wrap">
-  <h2>배포 <small>온프레미스 · Vercel</small></h2>
-  <p class="desc">내부 도구는 인터넷이 없는 서버에 컨테이너로 설치하고, 외부 도구는 Vercel에 배포합니다. 외부 도구는 API 키가 없으면 모의 모드로 돌아가므로 미리보기 배포에서도 끝까지 시연할 수 있습니다.</p>
+  <h2>설치 <small>망 안 PC · 인터넷 PC</small></h2>
+  <p class="desc">두 도구 모두 파이썬 패키지이고 <code>uv tool install</code> 한 줄로 설치합니다. 망 안 PC에는 uv·파이썬·의존성을 담은 오프라인 꾸러미를 들여보냅니다. 외부 도구는 API 키가 없으면 모의 모드로 돌아가 키 없이도 끝까지 시연할 수 있습니다.</p>
   <div class="deploy">
     <div class="card">
-      <h3 style="margin:0;color:var(--in-d)">망 안 · Docker Compose</h3>
+      <h3 style="margin:0;color:var(--in-d)">망 안 · 오프라인 설치</h3>
       <div class="net"><div>internal: true 네트워크 · 외부 연결 차단</div>
         <div class="box"><b>factgate-internal</b><span>Streamlit :8501 · CLI · SQLite · Chroma</span></div>
         <div class="box"><b>ollama / vLLM</b><span>채팅 모델(14B급) + 임베딩(bge-m3)</span></div>
       </div>
-      <div class="box"><b>오프라인 설치</b><span>휠 묶음 · 이미지 tar · 모델 가중치를 반입 매체로</span></div>
+      <div class="box"><b>오프라인 꾸러미</b><span>uv · 파이썬 · 의존성 휠을 zip 하나로, install.cmd 더블클릭 · 모델 가중치는 별도 반입</span></div>
       <div class="box"><b>설정</b><span>FACTGATE_LLM_URL · FACTGATE_LLM_MODEL · FACTGATE_EMBED_MODEL · 민감어 사전 · 허용 도메인</span></div>
     </div>
     <div class="card">
-      <h3 style="margin:0;color:var(--ex-d)">망 밖 · Vercel</h3>
-      <div class="box"><b>Root Directory: external/</b><span>Next.js App Router · Node 20+</span></div>
-      <div class="box"><b>/api/collect</b><span>주장 1건 = 함수 1회 · maxDuration 330초 권장(Pro) · 재시도는 브라우저에서</span></div>
-      <div class="box"><b>/api/finalize · /api/health · /architecture</b><span>묶음 해시 계산 · 모드 확인 · 이 인포그래픽</span></div>
-      <div class="box"><b>환경변수</b><span>LINER_API_KEY(없으면 모의 모드) · FACTGATE_ACCESS_TOKEN · FACTGATE_MAX_CLAIMS · FACTGATE_PACK_TTL_DAYS</span></div>
+      <h3 style="margin:0;color:var(--ex-d)">망 밖 · 인터넷 PC</h3>
+      <div class="box"><b>uv tool install …#subdirectory=external</b><span>factgate-external ui (Streamlit :8502, 이 PC에서만) · CLI</span></div>
+      <div class="box"><b>근거 수집</b><span>주장 1건 = 호출 1회 · 동시성 3 · retryable 오류만 2회 재시도 · 요청 제한 330초</span></div>
+      <div class="box"><b>결과</b><span>팩트 팩 묶음(fp-….json) · 감사용 응답 원본 zip</span></div>
+      <div class="box"><b>환경변수</b><span>LINER_API_KEY(없으면 모의 모드, 화면 입력 가능) · FACTGATE_MAX_CLAIMS · FACTGATE_PACK_TTL_DAYS</span></div>
     </div>
   </div>
 </div></section>
@@ -497,9 +497,9 @@
   <h2>구현 계획 <small>MVP 6주</small></h2>
   <p class="desc">계약을 먼저 고정하고, 내부 도구의 반출 측 → 외부 도구 → 내부 도구의 반입 측 순서로 만듭니다. 프로토타입(<code>factpack-mvp</code>, 테스트 6개 통과)을 내부 도구의 출발점으로 씁니다.</p>
   <div class="timeline">
-    <div class="tl"><b>1주</b><strong>M0 계약</strong><span>모노레포, JSON Schema, 정규화 해시(Py·TS), CI</span></div>
+    <div class="tl"><b>1주</b><strong>M0 계약</strong><span>모노레포, JSON Schema, 정규화 해시 기준값, CI</span></div>
     <div class="tl"><b>2~3주</b><strong>M1 Internal 반출</strong><span>수집·추출·합성·미끼·반출 게이트, 로컬 LLM, 감사 로그</span></div>
-    <div class="tl"><b>4주</b><strong>M2 External</strong><span>Next.js, 라이너·모의 수집기, Vercel 배포</span></div>
+    <div class="tl"><b>4주</b><strong>M2 External</strong><span>라이너·모의 수집기, 3단계 화면, uv tool 설치</span></div>
     <div class="tl"><b>5주</b><strong>M3 Internal 반입</strong><span>반입 게이트, 대조 판정, 벡터 DB, 뷰어</span></div>
     <div class="tl"><b>6주</b><strong>M4 통합</strong><span>수동 망연계 한 사이클, 레드팀 측정</span></div>
     <div class="tl"><b>이후</b><strong>P1</strong><span>SDV 정형 합성, 자동 갱신, 커버리지 리포트, 서명</span></div>
@@ -507,9 +507,9 @@
   <h3 style="margin:28px 0 10px;font-size:18px">저장소 구조</h3>
 <div class="tree">factgate/
 ├── docs/          PRD.md · architecture.html · assets/architecture.svg
-├── contracts/     outbound-bundle.v1 · factpack-bundle.v1 (JSON Schema) · examples/ · ts/canonical.ts
-├── internal/      FactGate Internal — Python · Streamlit · CLI · docker-compose.yml
-└── external/      FactGate External — Next.js · app/api/{collect,finalize,health} · lib/collectors/</div>
+├── contracts/     outbound-bundle.v1 · factpack-bundle.v1 (JSON Schema) · examples/
+├── internal/      FactGate Internal — Python · Streamlit · CLI · tools/make_offline_bundle.py
+└── external/      FactGate External — Python · Streamlit · CLI · collectors.py · runner.py</div>
 </div></section>
 </main>
 

@@ -1,4 +1,4 @@
-"""데이터 계약 테스트. TypeScript 쪽(contracts/ts/contracts.test.ts)과 같은 예시 파일을 쓴다."""
+"""데이터 계약 테스트. 외부 도구 테스트(external/tests)와 같은 예시 파일을 쓴다."""
 import json
 from pathlib import Path
 

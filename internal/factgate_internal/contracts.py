@@ -2,7 +2,7 @@
 
 두 도구(Internal, External)가 주고받는 파일은 /contracts/schemas의 JSON Schema가 정한다.
 이 모듈은 그 스키마로 검증하고, 정규화 JSON의 SHA-256으로 내용 해시를 계산한다.
-TypeScript 쪽 구현은 /contracts/ts/canonical.ts이며, 두 구현이 같은 해시를 내는지는
+외부 도구(external/factgate_external/contracts.py)도 같은 규칙을 쓰며, 두 구현이 같은 해시를 내는지는
 /contracts/examples/canonical_vectors.json으로 양쪽 테스트에서 확인한다.
 
 정규화 규칙

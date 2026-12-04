@@ -19,24 +19,26 @@ FactGate Internal(망 안)과 FactGate External(망 밖)은 코드로 연결되�
 
 ## 구현과 테스트
 
-| 언어 | 구현 | 쓰는 곳 |
-| --- | --- | --- |
-| Python | [`internal/factgate_internal/contracts.py`](../internal/factgate_internal/contracts.py) | FactGate Internal |
-| TypeScript | [`ts/`](ts/) (`canonical.ts`, `validate.ts`, `types.ts`) | FactGate External (`external/lib/contracts`에 사본, `npm run sync`) |
+두 도구 모두 파이썬이고, 같은 규칙을 각자 패키지 안에 둡니다(각 도구를 `uv tool install` 하나로 따로 설치할 수 있게).
+
+| 구현 | 쓰는 곳 |
+| --- | --- |
+| [`internal/factgate_internal/contracts.py`](../internal/factgate_internal/contracts.py) | FactGate Internal (반출 묶음 만들기, 팩트 팩 묶음 받기) |
+| [`external/factgate_external/contracts.py`](../external/factgate_external/contracts.py) | FactGate External (반출 묶음 받기, 팩트 팩 묶음 만들기) |
+
+스키마는 이 폴더의 `schemas/`가 원본이고, 두 패키지 안의 `schemas/`는 사본입니다. 테스트가 사본이 원본과 같은지 확인합니다. 스키마를 바꾸면 두 사본에도 복사하세요.
 
 두 구현은 [`examples/`](examples/)의 같은 파일로 테스트합니다.
 
-- `canonical_vectors.json`: 입력 → 정규화 문자열 → SHA-256. 두 언어가 같은 값을 내야 합니다.
+- `canonical_vectors.json`: 입력 → 정규화 문자열 → SHA-256. 두 구현이 같은 값을 내야 합니다.
 - `valid/`: 통과해야 하는 반출 묶음·팩트 팩 묶음 (서로 짝이 맞음)
 - `invalid/`: 거부돼야 하는 묶음과 그 이유 (`index.json`)
 
 ```bash
-# TypeScript
-cd contracts && npm ci && npm test && npm run typecheck
-# Python
-pip install -e "internal[dev]" && pytest -q internal
-# 스키마를 바꾼 뒤 예시 다시 만들기 (파이썬 구현이 기준값)
+pip install -e "internal[dev]" -e "external[dev]"
+pytest -q internal external
+# 스키마를 바꾼 뒤 예시 다시 만들기 (내부 도구 구현이 기준값)
 python contracts/tools/make_examples.py
+cp contracts/schemas/*.json internal/factgate_internal/schemas/
+cp contracts/schemas/*.json external/factgate_external/schemas/
 ```
-
-TypeScript 코드는 빌드 없이 Node의 타입 제거 기능으로 실행하므로 Node 22.18 이상이 필요합니다.

@@ -49,7 +49,7 @@ def test_citation_formats():
 
 
 def test_factpack_normalizes_dates_and_limits():
-    """external/lib/factpack.test.ts와 같은 규칙: 날짜는 YYYY-MM-DD만, 계약 상한에 맞춰 자름."""
+    """external/tests/test_external.py와 같은 규칙: 날짜는 YYYY-MM-DD만, 계약 상한에 맞춰 자름."""
     from datetime import date
     from factgate_internal.collector import normalize_date
     data = {"answer": "다" * 25000,
