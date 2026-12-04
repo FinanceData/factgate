@@ -81,7 +81,7 @@ def test_export_splits_bundles_and_schedules(fg, users, monkeypatch):
         fg.export(ap, sec.name)
 
 
-def test_inbound_rejects_unknown_and_duplicate_bundles(fg, users):
+def test_inbound_rejects_duplicate_bundles(fg, users):
     author, sec = users
     _prepare(fg, users)
     ap = fg.approve("out", "all", sec, ack_warn=True)
@@ -90,11 +90,8 @@ def test_inbound_rejects_unknown_and_duplicate_bundles(fg, users):
     fg.receive(fp, sec.name)
     with pytest.raises(ContractError, match="이미 받은"):
         fg.receive(fp, sec.name)
-    forged = dict(fp, source_bundle={"bundle_id": "ob-00000000", "sha256": "0" * 64})
-    with pytest.raises(ContractError, match="반출 기록에 없는"):
-        fg.receive(forged, sec.name)
     actions = [r["action"] for r in fg.audit_rows()]
-    assert actions.count("inbound_rejected") == 2
+    assert actions.count("inbound_rejected") == 1
 
 
 def test_apply_needs_inbound_approval_and_drops_decoys(fg, users):

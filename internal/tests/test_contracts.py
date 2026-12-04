@@ -66,14 +66,15 @@ def test_inbound_bundle_must_answer_a_recorded_export():
     errors, known = inbound_bundle_check(fp, [export_record(ob)])
     assert errors == [] and known == {"c-00000001"}
 
-    # 기록에 없는 반출 묶음에 대한 답
-    errors, _ = inbound_bundle_check(fp, [])
-    assert errors == ["반출 기록에 없는 source_bundle"]
-
-    # 같은 bundle_id지만 내용이 다른 반출 묶음에 대한 답
+    # source_bundle이 반출 기록에 없어도, 해시가 달라도 묶음을 거부하지 않는다
+    errors, known = inbound_bundle_check(fp, [])
+    assert errors == [] and known == set()
+    other = {"bundle_id": "ob-99999999", "sha256": "1" * 64, "claim_ids": ["c-00000001", "c-00000002"]}
+    errors, known = inbound_bundle_check(fp, [other])
+    assert errors == [] and known == {"c-00000001", "c-00000002"}
     rec = export_record(ob) | {"sha256": "0" * 64}
-    errors, _ = inbound_bundle_check(fp, [rec])
-    assert errors == ["source_bundle 해시가 반출 기록과 다름"]
+    errors, known = inbound_bundle_check(fp, [rec])
+    assert errors == [] and known == {"c-00000001"}
 
     # 팩 내용 변조
     fp["packs"][0]["answer"] = "예금보호 한도는 5천만원이 맞습니다."

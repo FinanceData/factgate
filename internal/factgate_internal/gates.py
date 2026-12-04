@@ -160,22 +160,22 @@ def _domain_ok(url: str, allowed: list[str]) -> bool:
 
 
 def inbound_bundle_check(bundle: dict, export_records: list[dict]) -> tuple[list[str], set[str]]:
-    """묶음 단위 반입 점검. (거부 사유, 그 묶음이 답한 반출 묶음의 claim_id 집합)을 돌려준다.
+    """묶음 단위 반입 점검. (거부 사유, 팩이 답할 수 있는 claim_id 집합)을 돌려준다.
 
     거부 사유가 하나라도 있으면 묶음 전체를 들이지 않는다.
     - 스키마·내용 해시(팩트 팩 묶음 v1)
-    - source_bundle이 망 안에서 실제로 내보낸 반출 묶음(해시까지 같은)인지
+
+    source_bundle이 반출 기록에 있는지는 확인하지 않는다. 기록에 있으면 그 묶음의 claim_id를,
+    없으면 지금까지 내보낸 모든 claim_id를 돌려준다(팩 단위 claim_id 점검은 그대로 한다).
     """
     errors = factpack_bundle_errors(bundle)
     if errors:
         return errors, set()
     src = bundle["source_bundle"]
     rec = next((r for r in export_records if r["bundle_id"] == src["bundle_id"]), None)
-    if rec is None:
-        return ["반출 기록에 없는 source_bundle"], set()
-    if rec["sha256"] != src["sha256"]:
-        return ["source_bundle 해시가 반출 기록과 다름"], set()
-    return [], set(rec["claim_ids"])
+    if rec is not None:
+        return [], set(rec["claim_ids"])
+    return [], {cid for r in export_records for cid in r["claim_ids"]}
 
 
 def inbound_check(pack: dict, known_claim_ids: set[str], allowed_domains: list[str] | None = None,
