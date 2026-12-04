@@ -6,6 +6,8 @@ on:
   workflow_dispatch:
   push:
     tags: ["internal-v*"]
+    branches: ["main", "claude/**"]
+    paths: ["internal/pyproject.toml", "internal/tools/make_offline_bundle.py", ".github/workflows/offline-bundle.yml"]
   pull_request:
     paths: ["internal/pyproject.toml", "internal/tools/make_offline_bundle.py", ".github/workflows/offline-bundle.yml"]
 
